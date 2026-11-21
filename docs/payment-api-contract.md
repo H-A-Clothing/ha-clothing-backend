@@ -104,8 +104,8 @@ Response:
   "orderId": "HA-10042",
   "method": "stripe",
   "status": "succeeded",
-  "amount": 322,
-  "currency": "USD",
+  "amount": 32200,
+  "currency": "LKR",
   "cardLast4": "4242",
   "failureReason": null,
   "paidAt": "2026-11-04T10:15:00.000Z",
@@ -125,13 +125,13 @@ Response:
   shippingAddress: "12 Flower Road, Colombo 07, Colombo 00700, Sri Lanka",
   deliveryMethod: "standard",     // standard | express | pickup
   items: [{ id: 1, name: "Tailored A-Line Midi Dress", collection: "Silk Capsule",
-            color: "Lilac Mist", size: "S", quantity: 1, unitPrice: 185 }],
-  subtotal: 297,
-  discount: { code: "SPRING25", amount: 25 },   // or null
+            color: "Lilac Mist", size: "S", quantity: 1, unitPrice: 18500 }],
+  subtotal: 29700,
+  discount: { code: "SPRING25", amount: 2500 },   // or null
   shippingFee: 0,
-  tax: 50,
-  total: 322,
-  currency: "USD",
+  tax: 5000,
+  total: 32200,
+  currency: "LKR",                // all amounts are Sri Lankan rupees
   estimatedDelivery: { from: "2026-10-29", to: "2026-11-01" }
 }
 ```
@@ -167,9 +167,11 @@ Response:
 ## 7. Answers to Member 2's handoff questions
 
 1. **URL:** yes, `/payment?order=<order_number>` (e.g. `HA-94281`). The backend only accepts order numbers.
-2. **Currency:** proposal: **USD** everywhere (orders default to `USD`, Stripe test mode, PayHere supports USD).
-   Member 7's finance page needs to agree; it can convert to LKR for display.
-3. **Delivery prices:** fine by Member 1 (Standard $12, free from $150; Express $15; pickup free).
+2. **Currency:** decided: **LKR** everywhere (Sri Lankan business). Orders and payments default to `LKR`
+   (migration `20261121100000_use_lkr_currency`), Stripe charges in `lkr`, PayHere in `LKR`, Member 7 reports in LKR.
+   The shop shows prices as `Rs 14,500`. Product prices are entered in rupees.
+3. **Delivery prices:** need rupee amounts. Suggestion: Standard Rs 1,200 (free from Rs 15,000), Express Rs 1,500,
+   pickup free. The shop banners already say "free delivery over Rs 15,000".
 4. **Clearing the cart:** agreed. The success page calls `clear()` once the payment is `succeeded`.
 5. **Shared payment service:** done, `src/modules/payments/payments.service.js` (`createPayment`,
    `recordProviderEvent`, `getOrder`). See section 6.
