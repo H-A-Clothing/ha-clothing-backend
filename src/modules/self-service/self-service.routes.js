@@ -3,7 +3,7 @@ import { authenticate } from '../../middleware/auth.middleware.js';
 import { validate } from '../../middleware/validation.middleware.js';
 import * as controller from './self-service.controller.js';
 import {
-  validateIdParam, validatePagination, validateCancel, validateReturn, validateReview,
+  validateIdParam, validatePagination, validateCancel, validateReview,
 } from './self-service.validation.js';
 
 const router = Router();
@@ -32,21 +32,9 @@ router.post(
 );
 router.get('/customers/me/cancellations', authenticate, controller.listCancellations);
 
-// Returns and exchanges
-router.post(
-  '/customers/me/orders/:id/returns',
-  authenticate,
-  validate(validateIdParam, 'params'),
-  validate(validateReturn),
-  controller.requestReturn,
-);
-router.get('/customers/me/returns', authenticate, controller.listReturns);
-
-// Refund status
-router.get('/customers/me/refunds', authenticate, controller.listRefunds);
-
 // Reviews
 router.get('/customers/me/reviews', authenticate, controller.listReviews);
+router.get('/customers/me/reviews/pending', authenticate, controller.listReviewable);
 router.post('/customers/me/reviews', authenticate, validate(validateReview), controller.createReview);
 
 export default router;

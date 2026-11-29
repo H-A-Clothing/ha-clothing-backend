@@ -20,21 +20,12 @@ export const requestCancellation = handle(async (req, res) => {
   res.status(201).json({ cancellation });
 });
 
-export const listReturns = handle(async (req, res) => {
-  res.json({ returns: await service.listReturns(req.user.id) });
-});
-
-export const requestReturn = handle(async (req, res) => {
-  const created = await service.requestReturn(req.user.id, req.params.id, req.body);
-  res.status(201).json({ return: created });
-});
-
-export const listRefunds = handle(async (req, res) => {
-  res.json({ refunds: await service.listRefunds(req.user.id) });
-});
-
 export const listReviews = handle(async (req, res) => {
   res.json({ reviews: await service.listReviews(req.user.id) });
+});
+
+export const listReviewable = handle(async (req, res) => {
+  res.json({ items: await service.listReviewableItems(req.user.id) });
 });
 
 export const createReview = handle(async (req, res) => {

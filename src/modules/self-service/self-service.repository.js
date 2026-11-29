@@ -56,7 +56,7 @@ export async function listOrderItems(orderId, client) {
 
 export async function listOrderPayments(orderId, client) {
   const { rows } = await db(client).query(
-    `SELECT id, reference, provider, status, amount, currency, refunded_amount, paid_at, created_at
+    `SELECT id, reference, provider, status, amount, currency, paid_at, created_at
      FROM payments WHERE order_id = $1 ORDER BY created_at DESC, id DESC`,
     [orderId],
   );
@@ -101,107 +101,6 @@ export async function createCancellation(orderId, userId, reason, client) {
   return rows[0];
 }
 
-// ---------- returns and exchanges ----------
-
-export async function findOrderItemsByIds(orderId, ids, client) {
-  const { rows } = await db(client).query(
-    'SELECT id, quantity FROM order_items WHERE order_id = $1 AND id = ANY($2::int[])',
-    [orderId, ids],
-  );
-  return rows;
-}
-
-// Quantity already covered by return requests that were not rejected.
-export async function returnedQuantities(orderId, client) {
-  const { rows } = await db(client).query(
-    `SELECT ri.order_item_id, SUM(ri.quantity)::int AS quantity
-     FROM return_items ri
-     JOIN returns r ON r.id = ri.return_id
-     WHERE r.order_id = $1 AND r.status <> 'rejected'
-     GROUP BY ri.order_item_id`,
-    [orderId],
-  );
-  return rows;
-}
-
-export async function findActiveVariantIds(ids, client) {
-  const { rows } = await db(client).query(
-    'SELECT id FROM product_variants WHERE id = ANY($1::int[]) AND is_active = true',
-    [ids],
-  );
-  return rows.map((r) => r.id);
-}
-
-export async function createReturn(orderId, { type, reason }, client) {
-  const { rows } = await db(client).query(
-    `INSERT INTO returns (order_id, type, reason)
-     VALUES ($1, $2, $3)
-     RETURNING id, order_id, type, reason, status, created_at`,
-    [orderId, type, reason],
-  );
-  return rows[0];
-}
-
-export async function createReturnItem(returnId, item, client) {
-  await db(client).query(
-    `INSERT INTO return_items (return_id, order_item_id, quantity, reason, exchange_variant_id)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [returnId, item.order_item_id, item.quantity, item.reason ?? null, item.exchange_variant_id ?? null],
-  );
-}
-
-export async function listReturns(userId, orderId, client) {
-  const params = [userId];
-  let filter = '';
-  if (orderId) {
-    params.push(orderId);
-    filter = ' AND r.order_id = $2';
-  }
-  const { rows: returns } = await db(client).query(
-    `SELECT r.id, r.order_id, o.order_number, r.type, r.reason, r.status,
-            r.processed_at, r.created_at
-     FROM returns r
-     JOIN orders o ON o.id = r.order_id
-     WHERE o.user_id = $1${filter}
-     ORDER BY r.created_at DESC, r.id DESC`,
-    params,
-  );
-  if (returns.length === 0) return [];
-
-  const { rows: items } = await db(client).query(
-    `SELECT ri.return_id, ri.order_item_id, oi.product_name, oi.size, oi.color,
-            ri.quantity, ri.reason, ri.exchange_variant_id
-     FROM return_items ri
-     JOIN order_items oi ON oi.id = ri.order_item_id
-     WHERE ri.return_id = ANY($1::int[])
-     ORDER BY ri.id`,
-    [returns.map((r) => r.id)],
-  );
-
-  return returns.map((r) => ({
-    ...r,
-    items: items
-      .filter((i) => i.return_id === r.id)
-      .map(({ return_id: _ignored, ...rest }) => rest),
-  }));
-}
-
-// ---------- refund status (read from payments until M6's refunds table exists) ----------
-
-export async function listRefunds(userId, client) {
-  const { rows } = await db(client).query(
-    `SELECT p.id AS payment_id, p.reference, o.id AS order_id, o.order_number,
-            p.status AS payment_status, p.amount, p.refunded_amount, p.currency, p.updated_at
-     FROM payments p
-     JOIN orders o ON o.id = p.order_id
-     WHERE o.user_id = $1
-       AND (p.refunded_amount > 0 OR p.status IN ('refunded', 'partially_refunded'))
-     ORDER BY p.updated_at DESC, p.id DESC`,
-    [userId],
-  );
-  return rows;
-}
-
 // ---------- reviews ----------
 
 export async function findOrderItemForReview(orderItemId, userId, client) {
@@ -233,6 +132,24 @@ export async function listReviews(userId, client) {
      JOIN products p ON p.id = r.product_id
      WHERE r.user_id = $1
      ORDER BY r.created_at DESC, r.id DESC`,
+    [userId],
+  );
+  return rows;
+}
+
+// Delivered items the customer has not reviewed yet.
+export async function listReviewableItems(userId, client) {
+  const { rows } = await db(client).query(
+    `SELECT oi.id AS order_item_id, oi.product_id, oi.product_name, oi.size, oi.color,
+            o.id AS order_id, o.order_number, o.delivered_at
+     FROM order_items oi
+     JOIN orders o ON o.id = oi.order_id
+     LEFT JOIN reviews r ON r.order_item_id = oi.id
+     WHERE o.user_id = $1
+       AND o.status = 'delivered'
+       AND oi.product_id IS NOT NULL
+       AND r.id IS NULL
+     ORDER BY o.delivered_at DESC NULLS LAST, oi.id`,
     [userId],
   );
   return rows;

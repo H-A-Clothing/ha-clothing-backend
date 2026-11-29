@@ -55,67 +55,6 @@ export function validateCancel(body) {
   return { value: { reason }, errors };
 }
 
-export function validateReturn(body) {
-  const errors = [];
-  const type = body.type;
-  if (!['return', 'exchange'].includes(type)) {
-    errors.push({ field: 'type', message: "type must be 'return' or 'exchange'" });
-  }
-  const reason = requiredText(body, 'reason', errors, 5, 500);
-
-  const items = [];
-  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 20) {
-    errors.push({ field: 'items', message: 'items must be a list of 1-20 order items' });
-  } else {
-    const seen = new Set();
-    body.items.forEach((raw, i) => {
-      const prefix = `items[${i}]`;
-      const entry = raw && typeof raw === 'object' ? raw : {};
-
-      const orderItemId = entry.order_item_id;
-      if (!Number.isInteger(orderItemId) || orderItemId < 1) {
-        errors.push({ field: `${prefix}.order_item_id`, message: 'order_item_id must be a positive integer' });
-      } else if (seen.has(orderItemId)) {
-        errors.push({ field: `${prefix}.order_item_id`, message: 'duplicate order item' });
-      } else {
-        seen.add(orderItemId);
-      }
-
-      if (!Number.isInteger(entry.quantity) || entry.quantity < 1) {
-        errors.push({ field: `${prefix}.quantity`, message: 'quantity must be a positive integer' });
-      }
-
-      const itemReason = optionalText(entry, 'reason', errors, 500, `${prefix}.reason`);
-
-      let exchangeVariantId;
-      if (type === 'exchange') {
-        if (!Number.isInteger(entry.exchange_variant_id) || entry.exchange_variant_id < 1) {
-          errors.push({
-            field: `${prefix}.exchange_variant_id`,
-            message: 'exchange_variant_id is required for exchanges',
-          });
-        } else {
-          exchangeVariantId = entry.exchange_variant_id;
-        }
-      } else if (entry.exchange_variant_id !== undefined && entry.exchange_variant_id !== null) {
-        errors.push({
-          field: `${prefix}.exchange_variant_id`,
-          message: 'exchange_variant_id is only for exchanges',
-        });
-      }
-
-      items.push({
-        order_item_id: orderItemId,
-        quantity: entry.quantity,
-        reason: itemReason,
-        exchange_variant_id: exchangeVariantId,
-      });
-    });
-  }
-
-  return { value: { type, reason, items }, errors };
-}
-
 export function validateReview(body) {
   const errors = [];
   if (!Number.isInteger(body.order_item_id) || body.order_item_id < 1) {

@@ -7,6 +7,7 @@ import {
   BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError,
 } from '../../utils/errors.js';
 import * as repo from './customers.repository.js';
+import { sendPasswordResetEmail } from '../../utils/mailer.js';
 
 const BCRYPT_ROUNDS = 10;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -82,10 +83,14 @@ export async function forgotPassword(email) {
       await repo.createResetToken(user.id, sha256(token), expiresAt, client);
     });
 
-    // TODO: send the reset link by email once Member 6's email job is ready.
-    if (env.nodeEnv !== 'production') {
-      console.log(`[dev] Password reset token for ${email}: ${token}`);
-    }
+    // Not awaited: the response time must not reveal whether the email exists.
+    sendPasswordResetEmail({
+      to: user.email,
+      firstName: user.first_name,
+      token,
+    }).catch((err) => {
+      console.error('Failed to send password reset email:', err.message);
+    });
   }
 
   // Same response whether or not the email exists.
