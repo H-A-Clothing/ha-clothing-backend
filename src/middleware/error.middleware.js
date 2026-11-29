@@ -1,37 +1,19 @@
-import { AppError } from '../utils/errors.js';
-import { env } from '../config/env.js';
+// Centralized error handling middleware.
+// Shared error shape for every endpoint: { message, details? }
+import { env } from "../config/env.js";
 
 export function notFoundHandler(req, res) {
-  res.status(404).json({
-    error: { status: 404, message: `Route not found: ${req.method} ${req.originalUrl}` },
-  });
+  res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
 }
 
+// Express recognises error handlers by their four arguments, so `next` must stay.
 // eslint-disable-next-line no-unused-vars
-export function errorHandler(err, req, res, next) {
-  if (err instanceof AppError) {
-    return res.status(err.statusCode).json({
-      error: { status: err.statusCode, message: err.message, details: err.details },
-    });
-  }
+export function errorHandler(error, req, res, next) {
+  const status = error.status ?? 500;
+  if (status >= 500) console.error(error);
 
-  // Invalid JSON body
-  if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: { status: 400, message: 'Invalid JSON body' } });
-  }
-
-  // PostgreSQL unique constraint violation (e.g. duplicate email)
-  if (err.code === '23505') {
-    return res.status(409).json({
-      error: { status: 409, message: 'A record with this value already exists' },
-    });
-  }
-
-  console.error(err);
-  res.status(500).json({
-    error: {
-      status: 500,
-      message: env.nodeEnv === 'production' ? 'Internal server error' : err.message,
-    },
+  res.status(status).json({
+    message: status >= 500 && env.nodeEnv === "production" ? "Internal server error" : error.message,
+    ...(error.details && { details: error.details }),
   });
 }
