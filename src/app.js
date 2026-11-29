@@ -7,6 +7,8 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js"
 import catalogueRoutes from "./modules/catalogue/catalogue.routes.js";
 import productsRoutes from "./modules/products/products.routes.js";
 import financeRoutes from "./modules/finance/finance.routes.js";
+import customersRoutes from "./modules/customers/customers.routes.js";
+import selfServiceRoutes from "./modules/self-service/self-service.routes.js";
 
 export const app = express();
 
@@ -28,8 +30,12 @@ api.get("/health", async (req, res) => {
 api.use("/catalogue", catalogueRoutes); // M1
 api.use("/admin", productsRoutes); // M4
 api.use("/expenses", financeRoutes); // M7
+api.use(customersRoutes); // M3: /auth/* and /customers/me/*
+api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 
 app.use("/api/v1", api);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+export default app;
