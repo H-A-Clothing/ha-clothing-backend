@@ -33,6 +33,7 @@ api.use("/catalogue", catalogueRoutes); // M1
 api.use("/admin", productsRoutes); // M4
 api.use("/admin", productImagesRoutes); // M4
 api.use("/expenses", financeRoutes); // M7
+api.use("/finance", financeRoutes); // M7
 
 app.use("/api/v1", api);
 
