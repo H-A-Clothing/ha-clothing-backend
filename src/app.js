@@ -31,6 +31,7 @@ api.use("/admin", productsRoutes); // M4
 api.use("/admin", promotionsRoutes); // M4
 api.use("/coupons", couponRoutes); // M4
 api.use("/expenses", financeRoutes); // M7
+api.use("/finance", financeRoutes); // M7
 
 app.use("/api/v1", api);
 
