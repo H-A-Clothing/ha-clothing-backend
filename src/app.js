@@ -6,6 +6,7 @@ import { checkConnection } from "./config/database.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
 import catalogueRoutes from "./modules/catalogue/catalogue.routes.js";
 import productsRoutes from "./modules/products/products.routes.js";
+import promotionsRoutes, { couponRoutes } from "./modules/promotions/promotions.routes.js";
 import financeRoutes from "./modules/finance/finance.routes.js";
 import { UPLOAD_ROOT } from "./config/storage.js";
 import productImagesRoutes from "./modules/product-images/product-images.routes.js";
@@ -31,6 +32,8 @@ api.get("/health", async (req, res) => {
 // Each member mounts their module router here once it exports one.
 api.use("/catalogue", catalogueRoutes); // M1
 api.use("/admin", productsRoutes); // M4
+api.use("/admin", promotionsRoutes); // M4
+api.use("/coupons", couponRoutes); // M4
 api.use("/admin", productImagesRoutes); // M4
 api.use("/expenses", financeRoutes); // M7
 api.use("/finance", financeRoutes); // M7
