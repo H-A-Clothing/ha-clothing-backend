@@ -38,4 +38,7 @@ export const env = {
     ssl: databaseSsl ? { rejectUnauthorized: true } : false,
   },
   jwtSecret: process.env.JWT_SECRET,
+  // M3 (customer accounts)
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
+  frontendUrl: (process.env.FRONTEND_URL ?? "http://localhost:5173").replace(/\/$/, ""),
 };
