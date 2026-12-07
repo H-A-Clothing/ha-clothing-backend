@@ -1,7 +1,6 @@
-<<<<<<< HEAD
 // Role-based access control (RBAC) middleware.
 // Owner: Member 8. Used across all admin routes.
-import { AppError } from "../utils/errors.js";
+import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
 import { query } from "../config/database.js";
 
 export const ADMIN_ROLES = [
@@ -12,15 +11,12 @@ export const ADMIN_ROLES = [
   "order_manager",
 ];
 
-/**
- * Ensures the authenticated user holds one of the allowed roles.
- * Expects Member 3's auth middleware to populate `req.user`.
- */
+// Use after authenticate. Example: router.get('/x', authenticate, requireRole('admin'), handler)
 export function requireRole(...allowedRoles) {
   return async (req, res, next) => {
     try {
       if (!req.user) {
-        return next(AppError.unauthorized("Authentication required"));
+        return next(new UnauthorizedError("Authentication required"));
       }
 
       let roleName = req.user.role;
@@ -29,7 +25,7 @@ export function requireRole(...allowedRoles) {
       if (!roleName && req.user.role_id) {
         const { rows } = await query(
           "SELECT name, permissions FROM roles WHERE id = $1",
-          [req.user.role_id],
+          [req.user.role_id]
         );
         if (rows[0]) {
           roleName = rows[0].name;
@@ -40,9 +36,7 @@ export function requireRole(...allowedRoles) {
 
       if (!roleName || !allowedRoles.includes(roleName)) {
         return next(
-          AppError.forbidden(
-            "You do not have permission to perform this action",
-          ),
+          new ForbiddenError("You do not have permission to perform this action")
         );
       }
 
@@ -53,15 +47,11 @@ export function requireRole(...allowedRoles) {
   };
 }
 
-/**
- * Checks whether the authenticated user's role grants a specific permission string.
- * Full `admin` role (`*`) bypasses granular permission checks.
- */
 export function requirePermission(requiredPermission) {
   return async (req, res, next) => {
     try {
       if (!req.user) {
-        return next(AppError.unauthorized("Authentication required"));
+        return next(new UnauthorizedError("Authentication required"));
       }
 
       if (req.user.role === "admin") {
@@ -94,9 +84,7 @@ export function requirePermission(requiredPermission) {
       }
 
       return next(
-        AppError.forbidden(
-          `Missing required permission: ${requiredPermission}`,
-        ),
+        new ForbiddenError(`Missing required permission: ${requiredPermission}`)
       );
     } catch (error) {
       return next(error);
@@ -105,19 +93,3 @@ export function requirePermission(requiredPermission) {
 }
 
 export const requireAdmin = requireRole(...ADMIN_ROLES);
-=======
-import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
-
-// Use after authenticate. Example: router.get('/x', authenticate, requireRole('admin'), handler)
-export function requireRole(...allowedRoles) {
-  return (req, res, next) => {
-    if (!req.user) {
-      return next(new UnauthorizedError());
-    }
-    if (!allowedRoles.includes(req.user.role)) {
-      return next(new ForbiddenError());
-    }
-    next();
-  };
-}
->>>>>>> origin/develop
