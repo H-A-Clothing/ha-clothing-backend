@@ -168,8 +168,8 @@ Response:
 
 1. **URL:** yes, `/payment?order=<order_number>` (e.g. `HA-94281`). The backend only accepts order numbers.
 2. **Currency:** decided: **LKR** everywhere (Sri Lankan business). Orders and payments default to `LKR`
-   (migration `20261121100000_use_lkr_currency`), Stripe charges in `lkr`, PayHere in `LKR`, Member 7 reports in LKR.
-   The shop shows prices as `Rs 14,500`. Product prices are entered in rupees.
+   (migration `20261207100000_use_lkr_currency`), Stripe charges in `lkr`, PayHere in `LKR`, Member 7 reports in LKR.
+   The shop shows prices as `LKR 14,500`. Product prices are entered in rupees.
 3. **Delivery prices:** need rupee amounts. Suggestion: Standard Rs 1,200 (free from Rs 15,000), Express Rs 1,500,
    pickup free. The shop banners already say "free delivery over Rs 15,000".
 4. **Clearing the cart:** agreed. The success page calls `clear()` once the payment is `succeeded`.
