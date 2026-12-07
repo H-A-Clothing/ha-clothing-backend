@@ -1,18 +1,19 @@
-process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_SECRET ??= "test-jwt-secret-key";
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import {
+
+process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
+process.env.JWT_SECRET ??= "test-jwt-secret-key";
+
+const {
   validateAuditQuery,
   validateSectionName,
   validateSectionPayload,
-} from "../src/modules/system/system.validation.js";
-import { createSystemService } from "../src/modules/system/system.service.js";
-import { createSystemController } from "../src/modules/system/system.controller.js";
-import { DEFAULT_CONFIG_MAP } from "../src/modules/system/system.repository.js";
-import { requireAdmin } from "../src/middleware/role.middleware.js";
+} = await import("../src/modules/system/system.validation.js");
+const { createSystemService } = await import("../src/modules/system/system.service.js");
+const { createSystemController } = await import("../src/modules/system/system.controller.js");
+const { DEFAULT_CONFIG_MAP } = await import("../src/modules/system/system.repository.js");
+const { requireAdmin } = await import("../src/middleware/role.middleware.js");
 
 test("validateSectionName accepts valid sections and rejects unknown ones", () => {
   assert.doesNotThrow(() => validateSectionName("store"));
