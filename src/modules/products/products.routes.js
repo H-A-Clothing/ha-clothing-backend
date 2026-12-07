@@ -15,6 +15,7 @@ router.get("/products", controller.listProducts);
 router.get("/products/:id", controller.getProduct);
 router.post("/products", controller.createProduct);
 router.patch("/products/:id", controller.updateProduct);
+router.delete("/products/:id", controller.deleteProduct);
 router.get("/products/:id/variants", controller.listVariants);
 router.post("/products/:id/variants", controller.createVariant);
 router.post("/products/:id/variants/bulk", controller.createVariantsBulk);

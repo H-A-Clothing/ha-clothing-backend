@@ -11,7 +11,8 @@ function updateById(table, id, data) {
 // ---- Categories ----
 export async function listCategories() {
   const { rows } = await query(
-    `SELECT c.*, (SELECT COUNT(*)::int FROM products p WHERE p.category_id = c.id) AS product_count
+    `SELECT c.*, (SELECT COUNT(*)::int FROM products p
+                  WHERE p.category_id = c.id AND p.deleted_at IS NULL) AS product_count
      FROM categories c
      ORDER BY c.sort_order, c.name`
   );
@@ -70,7 +71,7 @@ export async function updateColor(id, data) {
 
 // ---- Products ----
 function productFilters({ search, categoryId, isActive }) {
-  const where = [];
+  const where = ["p.deleted_at IS NULL"];
   const params = [];
   if (search) {
     params.push(`%${search.replace(/[\\%_]/g, "\\$&")}%`);
@@ -109,7 +110,7 @@ export async function findProductById(id) {
   const { rows } = await query(
     `SELECT p.*, c.name AS category_name
      FROM products p JOIN categories c ON c.id = p.category_id
-     WHERE p.id = $1`,
+     WHERE p.id = $1 AND p.deleted_at IS NULL`,
     [id]
   );
   return rows[0] ?? null;
@@ -166,6 +167,16 @@ export async function updateProduct(id, data) {
   return rows[0] ?? null;
 }
 
+export async function softDeleteProduct(id) {
+  const { rows } = await query(
+    `UPDATE products
+     SET is_active = false, deleted_at = NOW()
+     WHERE id = $1 AND deleted_at IS NULL
+     RETURNING id`,
+    [id]
+  );
+  return rows[0] ?? null;
+}
 
 // ---- Variants ----
 export async function findVariantWithColor(id) {
