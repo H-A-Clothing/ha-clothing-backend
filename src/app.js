@@ -1,4 +1,4 @@
-// Express application setup and route mounting.
+﻿// Express application setup and route mounting.
 import cors from "cors";
 import express from "express";
 import { env } from "./config/env.js";
@@ -14,6 +14,7 @@ import { UPLOAD_ROOT } from "./config/storage.js";
 import productImagesRoutes from "./modules/product-images/product-images.routes.js";
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import paymentsStripeRoutes from "./modules/payments-stripe/payments-stripe.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
 
 export const app = express();
 
@@ -47,6 +48,7 @@ api.use(customersRoutes); // M3: /auth/* and /customers/me/*
 api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 api.use("/payments/stripe", paymentsStripeRoutes); // M1
 api.use("/payments", paymentsRoutes); // M1 + M2 shared
+api.use("/contact", contactRoutes); // M8
 
 app.use("/api/v1", api);
 
