@@ -41,8 +41,7 @@ api.use("/admin", productsRoutes); // M4
 api.use("/admin", promotionsRoutes); // M4
 api.use("/coupons", couponRoutes); // M4
 api.use("/admin", productImagesRoutes); // M4
-api.use("/expenses", financeRoutes); // M7
-api.use("/finance", financeRoutes); // M7
+api.use("/finance", financeRoutes);
 api.use(customersRoutes); // M3: /auth/* and /customers/me/*
 api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 api.use("/payments/stripe", paymentsStripeRoutes); // M1

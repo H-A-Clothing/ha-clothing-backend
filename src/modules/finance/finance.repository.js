@@ -117,7 +117,7 @@ export async function activateCategory(id, executor) {
 }
 
 // Report SQL is intentionally isolated here; replace each aggregation with v_* views
-// when feature/m7-financial-views is merged.
+// when finance reporting views are available.
 const REPORT_MONEY = "numeric(20,2)::text";
 function reportDateColumn(value) {
   if (value !== "placed_at") throw new TypeError("Unsupported finance report date column");

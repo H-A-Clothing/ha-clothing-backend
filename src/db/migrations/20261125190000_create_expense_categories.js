@@ -1,4 +1,4 @@
-// Member 7: expense category setup.
+// Expense category setup.
 const defaultCategories = [
   "Product purchases",
   "Marketing",

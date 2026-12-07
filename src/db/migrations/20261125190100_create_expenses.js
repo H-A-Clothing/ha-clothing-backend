@@ -1,4 +1,4 @@
-// Member 7: expense records.
+// Expense records.
 import { addUpdatedAtTrigger, money } from "../helpers.js";
 
 /** @param {import("knex").Knex} knex */

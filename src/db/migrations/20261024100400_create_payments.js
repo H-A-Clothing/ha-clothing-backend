@@ -22,7 +22,7 @@ export async function up(knex) {
 
     money(table, "amount").notNullable();
     table.string("currency", 3).notNullable().defaultTo("USD");
-    money(table, "provider_fee"); // for reconciliation (Member 7)
+    money(table, "provider_fee"); // for financial reconciliation
     money(table, "refunded_amount").notNullable().defaultTo(0);
 
     table.string("card_brand", 20);

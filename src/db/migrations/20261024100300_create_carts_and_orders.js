@@ -70,7 +70,7 @@ export async function up(knex) {
 
     table.index("user_id");
     table.index(["status", "placed_at"]);
-    table.index("placed_at"); // date-range reports (Member 7)
+    table.index("placed_at"); // date-range reporting
     table.check("?? >= 0 AND ?? >= 0 AND ?? >= 0 AND ?? >= 0 AND ?? >= 0",
       ["subtotal", "discount_amount", "shipping_fee", "tax_amount", "total"], "orders_amounts_not_negative");
   });
@@ -88,7 +88,7 @@ export async function up(knex) {
     table.string("color", 50).notNullable();
     table.integer("quantity").notNullable();
     money(table, "unit_price").notNullable();
-    money(table, "unit_cost"); // cost at time of sale (Member 7 profit reports)
+    money(table, "unit_cost"); // cost at time of sale for profit reporting
     money(table, "line_total").notNullable();
     table.timestamps(true, true);
     table.index("order_id");
