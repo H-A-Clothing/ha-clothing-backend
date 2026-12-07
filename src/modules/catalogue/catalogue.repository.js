@@ -124,6 +124,17 @@ export async function findProductBySlug(slug) {
   return rows[0] ?? null;
 }
 
+export async function findProductImages(productId) {
+  const { rows } = await query(
+    `SELECT url, alt_text
+     FROM product_images
+     WHERE product_id = $1
+     ORDER BY is_primary DESC, sort_order, id`,
+    [productId]
+  );
+  return rows;
+}
+
 export async function findRelatedProducts(productId, categorySlug, limit = 4) {
   const { rows } = await query(
     `${PRODUCT_SELECT}
@@ -138,7 +149,14 @@ export async function findRelatedProducts(productId, categorySlug, limit = 4) {
 export async function findCategories() {
   const { rows } = await query(
     `SELECT cat.slug, cat.name, cat.description,
-            COUNT(p.id) FILTER (WHERE p.is_active)::int AS count
+            COUNT(p.id) FILTER (WHERE p.is_active)::int AS count,
+            (SELECT image.url
+             FROM products category_product
+             JOIN product_images image ON image.product_id = category_product.id
+             WHERE category_product.category_id = cat.id AND category_product.is_active
+             ORDER BY category_product.is_featured DESC, category_product.created_at DESC,
+                      image.is_primary DESC, image.sort_order, image.id
+             LIMIT 1) AS image
      FROM categories cat
      LEFT JOIN products p ON p.category_id = cat.id
      WHERE cat.is_active
