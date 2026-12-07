@@ -13,11 +13,20 @@ const PRICES = {
   10: 2600, 11: 2950, 12: 3100, 13: 2650, 14: 2100, 15: 1690, 16: 2600, 17: 5620,
 };
 
+// The category names and addresses match the shop menu (T-shirts, Tops, Blouses, Dresses).
 const CATEGORIES = [
-  { name: "Tops", slug: "tops", sort_order: 1 },
-  { name: "Frocks", slug: "frocks", sort_order: 2 },
+  { name: "T-shirts", slug: "t-shirts", sort_order: 1 },
+  { name: "Tops", slug: "tops", sort_order: 2 },
+  { name: "Blouses", slug: "blouses", sort_order: 3 },
+  { name: "Dresses", slug: "dresses", sort_order: 4 },
 ];
 
+// Which category each design belongs to (design number -> category address). Every other design is in "tops".
+const CATEGORY_OF = {
+  1: "t-shirts", 4: "t-shirts", 12: "t-shirts", 13: "t-shirts", 14: "t-shirts",
+  3: "blouses", 8: "blouses", 11: "blouses",
+  7: "dresses",
+};
 // EDIT: replace with the real colours once you know them (the photos of designs 2, 3, 4, 5, 6, 7, 9, 12, 13 and 16
 // show several colours). Each size is created in every colour listed here.
 const COLOURS = [{ name: "As pictured", hex: "#d9d2e9" }];
@@ -98,7 +107,7 @@ export async function seed(knex) {
     for (const design of DESIGNS) {
       const [product] = await trx("products")
         .insert({
-          category_id: categoryId.get(design.category),
+          category_id: categoryId.get(CATEGORY_OF[design.no] ?? "tops"),
           name: design.name,
           slug: slugify(design.name),
           price: PRICES[design.no],
@@ -121,7 +130,15 @@ export async function seed(knex) {
         }
       }
       await trx("product_variants").insert(variants).onConflict("sku").ignore();
+            await trx("product_variants").insert(variants).onConflict("sku").ignore();
     }
+
+    // The old "Frocks" category is not used any more (the shop calls it Dresses): remove it once it is empty.
+    await trx("categories")
+      .where({ slug: "frocks" })
+      .whereNotExists(trx("products").whereRaw("products.category_id = categories.id"))
+      .del();
   });
+   
   console.log(`Seeded ${DESIGNS.length} products.`);
 }
