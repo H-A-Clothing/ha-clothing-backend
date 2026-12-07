@@ -38,4 +38,13 @@ export const env = {
     ssl: databaseSsl ? { rejectUnauthorized: true } : false,
   },
   jwtSecret: process.env.JWT_SECRET,
+  // M3 (customer accounts)
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
+  // Used by M3 emails and by Stripe/PayHere to send the customer back to the payment result pages.
+  frontendUrl: (process.env.FRONTEND_URL ?? "http://localhost:5173").replace(/\/$/, ""),
+  // Optional at startup, so members without Stripe keys can still run the API.
+  stripe: {
+    secretKey: process.env.STRIPE_SECRET_KEY,
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+  },
 };
