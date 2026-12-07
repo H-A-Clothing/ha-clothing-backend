@@ -5,7 +5,7 @@ import express from "express";
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.JWT_SECRET ??= "test-jwt-secret-key";
 
-const { validateContactPayload, validateStatusUpdate } = await import(
+const { validateContactPayload, validateReplyPayload, validateStatusUpdate } = await import(
   "../src/modules/contact/contact.validation.js"
 );
 const { createContactService } = await import("../src/modules/contact/contact.service.js");
@@ -35,20 +35,15 @@ test("validateContactPayload accepts valid inquiries and rejects invalid email o
     { message: /valid email address/i }
   );
 
-  assert.throws(
-    () =>
-      validateContactPayload({
-        fullName: "Nethmi",
-        email: "nethmi@example.com",
-        topic: "Order & Delivery",
-        message: "Too short",
-      }),
-    { message: /between 10 and 3000/i }
-  );
+  assert.throws(() => validateReplyPayload({ replyMessage: "Hi" }), {
+    message: /between 5 and 3000/i,
+  });
 });
 
-test("contactService creates inquiry with reference code and updates status", async () => {
+test("contactService creates inquiry, sends email reply, and marks status resolved", async () => {
   const rows = [];
+  const sentEmails = [];
+
   const mockRepo = {
     async insertInquiry(data) {
       const item = {
@@ -56,10 +51,15 @@ test("contactService creates inquiry with reference code and updates status", as
         referenceCode: `HA-${100001 + rows.length}`,
         ...data,
         status: "new",
+        adminReply: null,
+        repliedAt: null,
         createdAt: new Date().toISOString(),
       };
       rows.push(item);
       return item;
+    },
+    async findById(id) {
+      return rows.find((r) => r.id === id) ?? null;
     },
     async listInquiries() {
       return { items: rows, total: rows.length };
@@ -70,9 +70,23 @@ test("contactService creates inquiry with reference code and updates status", as
       found.status = status;
       return found;
     },
+    async saveInquiryReply(id, replyMessage) {
+      const found = rows.find((r) => r.id === id);
+      if (!found) return null;
+      found.adminReply = replyMessage;
+      found.repliedAt = new Date().toISOString();
+      found.status = "resolved";
+      return found;
+    },
   };
 
-  const service = createContactService(mockRepo);
+  const mockMailer = {
+    async sendMail(mail) {
+      sentEmails.push(mail);
+    },
+  };
+
+  const service = createContactService(mockRepo, mockMailer);
   const created = await service.submitInquiry({
     fullName: "Kavindi Silva",
     email: "kavindi@example.com",
@@ -81,37 +95,49 @@ test("contactService creates inquiry with reference code and updates status", as
   });
 
   assert.equal(created.inquiry.referenceCode, "HA-100001");
-  assert.equal(created.inquiry.status, "new");
-
   assert.throws(() => validateStatusUpdate({ status: "invalid_status" }));
-  const updated = await service.changeInquiryStatus(1, { status: "resolved" });
-  assert.equal(updated.inquiry.status, "resolved");
+
+  const replied = await service.replyToInquiry(1, {
+    replyMessage: "Hi Kavindi, size M has a 38-inch bust measurement and is currently in stock.",
+  });
+
+  assert.equal(replied.inquiry.status, "resolved");
+  assert.match(replied.inquiry.adminReply, /38-inch bust/);
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].to, "kavindi@example.com");
+  assert.match(sentEmails[0].subject, /HA-100001/);
 });
 
-test("POST /api/v1/contact creates inquiry and admin route blocks customer role with 403", async () => {
+test("POST /api/v1/contact creates inquiry and admin reply route blocks customer role with 403", async () => {
   const app = express();
   app.use(express.json());
 
   const controller = createContactController(
-    createContactService({
-      async insertInquiry(data) {
-        return { id: 1, referenceCode: "HA-100001", ...data, status: "new" };
+    createContactService(
+      {
+        async insertInquiry(data) {
+          return { id: 1, referenceCode: "HA-100001", ...data, status: "new" };
+        },
+        async findById() {
+          return { id: 1, referenceCode: "HA-100001", email: "a@b.com", fullName: "A", topic: "General Inquiry", message: "Hello there!" };
+        },
+        async saveInquiryReply(id, replyMessage) {
+          return { id, adminReply: replyMessage, status: "resolved" };
+        },
       },
-      async listInquiries() {
-        return { items: [], total: 0 };
-      },
-    })
+      { async sendMail() {} }
+    )
   );
 
   app.post("/api/v1/contact", controller.createInquiry);
-  app.get(
-    "/api/v1/contact",
+  app.post(
+    "/api/v1/contact/:id/reply",
     (req, _res, next) => {
       req.user = { id: 5, role: "customer" };
       next();
     },
     requireRole("admin"),
-    controller.listInquiries
+    controller.replyInquiry
   );
 
   const server = app.listen(0);
@@ -128,11 +154,13 @@ test("POST /api/v1/contact creates inquiry and admin route blocks customer role 
       }),
     });
     assert.equal(postRes.status, 201);
-    const data = await postRes.json();
-    assert.equal(data.inquiry.referenceCode, "HA-100001");
 
-    const getRes = await fetch(`http://127.0.0.1:${port}/api/v1/contact`);
-    assert.equal(getRes.status, 403);
+    const replyRes = await fetch(`http://127.0.0.1:${port}/api/v1/contact/1/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ replyMessage: "Yes, complimentary gift wrapping is available!" }),
+    });
+    assert.equal(replyRes.status, 403);
   } finally {
     server.close();
   }

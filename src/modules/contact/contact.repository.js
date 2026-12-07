@@ -11,6 +11,8 @@ function mapRow(row) {
     orderNumber: row.order_number,
     message: row.message,
     status: row.status,
+    adminReply: row.admin_reply ?? null,
+    repliedAt: row.replied_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -38,6 +40,11 @@ export const contactRepository = {
     );
 
     return mapRow(updated.rows[0]);
+  },
+
+  async findById(id) {
+    const res = await query(`SELECT * FROM contact_inquiries WHERE id = $1`, [id]);
+    return mapRow(res.rows[0]);
   },
 
   async listInquiries({ status, limit = 50, offset = 0 } = {}) {
@@ -75,6 +82,20 @@ export const contactRepository = {
        WHERE id = $2
        RETURNING *`,
       [status, id]
+    );
+    return mapRow(res.rows[0]);
+  },
+
+  async saveInquiryReply(id, replyMessage) {
+    const res = await query(
+      `UPDATE contact_inquiries
+       SET admin_reply = $1,
+           replied_at = NOW(),
+           status = 'resolved',
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [replyMessage, id]
     );
     return mapRow(res.rows[0]);
   },

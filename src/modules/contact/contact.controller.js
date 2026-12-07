@@ -28,6 +28,15 @@ export function createContactController(service = contactService) {
         next(error);
       }
     },
+
+    async replyInquiry(req, res, next) {
+      try {
+        const result = await service.replyToInquiry(req.params.id, req.body);
+        res.json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
   };
 }
 

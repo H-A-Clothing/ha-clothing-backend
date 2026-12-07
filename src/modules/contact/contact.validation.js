@@ -49,3 +49,11 @@ export function validateStatusUpdate(body = {}) {
   }
   return status;
 }
+
+export function validateReplyPayload(body = {}) {
+  const replyMessage = String(body.replyMessage ?? "").trim();
+  if (replyMessage.length < 5 || replyMessage.length > 3000) {
+    throw AppError.badRequest("Reply message must be between 5 and 3000 characters.");
+  }
+  return replyMessage;
+}

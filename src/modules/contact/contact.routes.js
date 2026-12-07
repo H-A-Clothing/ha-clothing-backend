@@ -11,13 +11,14 @@ const authenticate =
 
 const router = Router();
 
-// Public storefront endpoint: POST /api/v1/contact
+// Public storefront endpoint
 router.post("/", contactController.createInquiry);
 
-// Admin endpoints: GET /api/v1/contact & PATCH /api/v1/contact/:id
+// Admin endpoints
 if (typeof authenticate === "function") {
   router.get("/", authenticate, requireRole("admin"), contactController.listInquiries);
   router.patch("/:id", authenticate, requireRole("admin"), contactController.updateStatus);
+  router.post("/:id/reply", authenticate, requireRole("admin"), contactController.replyInquiry);
 }
 
 export default router;
