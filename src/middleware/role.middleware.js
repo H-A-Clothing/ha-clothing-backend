@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 // Role-based access control (RBAC) middleware.
 // Owner: Member 8. Used across all admin routes.
 import { AppError } from "../utils/errors.js";
@@ -104,3 +105,19 @@ export function requirePermission(requiredPermission) {
 }
 
 export const requireAdmin = requireRole(...ADMIN_ROLES);
+=======
+import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
+
+// Use after authenticate. Example: router.get('/x', authenticate, requireRole('admin'), handler)
+export function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return next(new UnauthorizedError());
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      return next(new ForbiddenError());
+    }
+    next();
+  };
+}
+>>>>>>> origin/develop
