@@ -1,5 +1,4 @@
-﻿// Express application setup and route mounting.
-import cors from "cors";
+﻿import cors from "cors";
 import express from "express";
 import { env } from "./config/env.js";
 import { checkConnection } from "./config/database.js";
@@ -18,16 +17,12 @@ import contactRoutes from "./modules/contact/contact.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 
 export const app = express();
-
 app.use(cors({ origin: env.corsOrigin }));
-// Stripe signs the exact bytes it sends, so its webhook must get the raw body, not parsed JSON.
-// It runs first; express.json() then skips the already-read body.
 app.use("/api/v1/payments/stripe/webhook", express.raw({ type: "application/json" }));
 app.use(express.json());
-app.use("/uploads", express.static(UPLOAD_ROOT)); // product photos (see config/storage.js)
+app.use("/uploads", express.static(UPLOAD_ROOT));
 
 const api = express.Router();
-
 api.get("/health", async (req, res) => {
   try {
     const db = await checkConnection();
@@ -37,24 +32,21 @@ api.get("/health", async (req, res) => {
   }
 });
 
-// Each member mounts their module router here once it exports one.
-api.use("/catalogue", catalogueRoutes); // M1
-api.use("/admin", productsRoutes); // M4
-api.use("/admin", promotionsRoutes); // M4
-api.use("/coupons", couponRoutes); // M4
-api.use("/admin", productImagesRoutes); // M4
-api.use("/expenses", financeRoutes); // M7
-api.use("/finance", financeRoutes); // M7
-api.use(customersRoutes); // M3: /auth/* and /customers/me/*
-api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
-api.use("/payments/stripe", paymentsStripeRoutes); // M1
-api.use("/payments", paymentsRoutes); // M1 + M2 shared
-api.use("/contact", contactRoutes); // M8
-api.use("/admin/analytics", analyticsRoutes); // M8
+api.use("/catalogue", catalogueRoutes);
+api.use("/admin", productsRoutes);
+api.use("/admin", promotionsRoutes);
+api.use("/coupons", couponRoutes);
+api.use("/admin", productImagesRoutes);
+api.use("/expenses", financeRoutes);
+api.use("/finance", financeRoutes);
+api.use(customersRoutes);
+api.use(selfServiceRoutes);
+api.use("/payments/stripe", paymentsStripeRoutes);
+api.use("/payments", paymentsRoutes);
+api.use("/contact", contactRoutes);
+api.use("/admin/analytics", analyticsRoutes);
 
 app.use("/api/v1", api);
-
 app.use(notFoundHandler);
 app.use(errorHandler);
-
 export default app;
