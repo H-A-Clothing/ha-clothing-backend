@@ -143,8 +143,8 @@ export async function listImagesForProduct(productId) {
 export async function insertProduct(data) {
   const { rows } = await query(
     `INSERT INTO products
-       (category_id, name, slug, collection, description, fabric_care, price, sale_price, badge, is_active, is_featured)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+       (category_id, name, slug, collection, description, fabric_care, price, sale_price, badge, is_active, is_featured, is_new_arrival)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [
       data.category_id,
       data.name,
@@ -157,6 +157,7 @@ export async function insertProduct(data) {
       data.badge ?? null,
       data.is_active ?? true,
       data.is_featured ?? false,
+      data.is_new_arrival ?? false,
     ]
   );
   return rows[0];
