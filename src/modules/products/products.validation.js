@@ -135,7 +135,7 @@ export function validateProduct(body = {}, { partial = false } = {}) {
     } else data.sale_price = body.sale_price;
   }
 
-  for (const key of ["is_active", "is_featured"]) {
+  for (const key of ["is_active", "is_featured", "is_new_arrival"]) {
     if (body[key] !== undefined) {
       if (typeof body[key] !== "boolean") errors[key] = "Must be true or false";
       else data[key] = body[key];
