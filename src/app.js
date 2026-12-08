@@ -15,6 +15,7 @@ import productImagesRoutes from "./modules/product-images/product-images.routes.
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import paymentsStripeRoutes from "./modules/payments-stripe/payments-stripe.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
+import systemRoutes from "./modules/system/system.routes.js";
 
 export const app = express();
 
@@ -49,6 +50,7 @@ api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 api.use("/payments/stripe", paymentsStripeRoutes); // M1
 api.use("/payments", paymentsRoutes); // M1 + M2 shared
 api.use("/contact", contactRoutes); // M8
+api.use("/admin/system", systemRoutes); // M8
 
 app.use("/api/v1", api);
 
