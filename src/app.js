@@ -14,6 +14,7 @@ import productImagesRoutes from "./modules/product-images/product-images.routes.
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import paymentsStripeRoutes from "./modules/payments-stripe/payments-stripe.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
+import adminRoutes from "./modules/admin/admin.routes.js";
 import systemRoutes from "./modules/system/system.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 
@@ -46,6 +47,7 @@ api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 api.use("/payments/stripe", paymentsStripeRoutes); // M1
 api.use("/payments", paymentsRoutes); // M1 + M2 shared
 api.use("/contact", contactRoutes); // M8
+api.use("/admin", adminRoutes); // M8
 api.use("/admin/system", systemRoutes); // M8
 api.use("/admin/analytics", analyticsRoutes); // M8
 
