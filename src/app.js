@@ -1,4 +1,4 @@
-﻿import cors from "cors";
+import cors from "cors";
 import express from "express";
 import { env } from "./config/env.js";
 import { checkConnection } from "./config/database.js";
@@ -14,6 +14,7 @@ import productImagesRoutes from "./modules/product-images/product-images.routes.
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import paymentsStripeRoutes from "./modules/payments-stripe/payments-stripe.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
+import systemRoutes from "./modules/system/system.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 
 export const app = express();
@@ -32,19 +33,21 @@ api.get("/health", async (req, res) => {
   }
 });
 
-api.use("/catalogue", catalogueRoutes);
-api.use("/admin", productsRoutes);
-api.use("/admin", promotionsRoutes);
-api.use("/coupons", couponRoutes);
-api.use("/admin", productImagesRoutes);
-api.use("/expenses", financeRoutes);
-api.use("/finance", financeRoutes);
-api.use(customersRoutes);
-api.use(selfServiceRoutes);
-api.use("/payments/stripe", paymentsStripeRoutes);
-api.use("/payments", paymentsRoutes);
-api.use("/contact", contactRoutes);
-api.use("/admin/analytics", analyticsRoutes);
+// Each member mounts their module router here once it exports one.
+api.use("/catalogue", catalogueRoutes); // M1
+api.use("/admin", productsRoutes); // M4
+api.use("/admin", promotionsRoutes); // M4
+api.use("/coupons", couponRoutes); // M4
+api.use("/admin", productImagesRoutes); // M4
+api.use("/expenses", financeRoutes); // M7
+api.use("/finance", financeRoutes); // M7
+api.use(customersRoutes); // M3: /auth/* and /customers/me/*
+api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
+api.use("/payments/stripe", paymentsStripeRoutes); // M1
+api.use("/payments", paymentsRoutes); // M1 + M2 shared
+api.use("/contact", contactRoutes); // M8
+api.use("/admin/system", systemRoutes); // M8
+api.use("/admin/analytics", analyticsRoutes); // M8
 
 app.use("/api/v1", api);
 app.use(notFoundHandler);
