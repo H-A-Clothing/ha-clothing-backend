@@ -3,10 +3,7 @@ import cors from "cors";
 import express from "express";
 import { env } from "./config/env.js";
 import { checkConnection } from "./config/database.js";
-import {
-  errorHandler,
-  notFoundHandler,
-} from "./middleware/error.middleware.js";
+import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
 import catalogueRoutes from "./modules/catalogue/catalogue.routes.js";
 import productsRoutes from "./modules/products/products.routes.js";
 import promotionsRoutes, { couponRoutes } from "./modules/promotions/promotions.routes.js";
@@ -17,6 +14,7 @@ import { UPLOAD_ROOT } from "./config/storage.js";
 import productImagesRoutes from "./modules/product-images/product-images.routes.js";
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import paymentsStripeRoutes from "./modules/payments-stripe/payments-stripe.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 
 export const app = express();
@@ -33,16 +31,9 @@ const api = express.Router();
 api.get("/health", async (req, res) => {
   try {
     const db = await checkConnection();
-    res.json({
-      status: "ok",
-      database: "up",
-      databaseName: db.database,
-      time: db.time,
-    });
+    res.json({ status: "ok", database: "up", databaseName: db.database, time: db.time });
   } catch (error) {
-    res
-      .status(503)
-      .json({ status: "degraded", database: "down", message: error.message });
+    res.status(503).json({ status: "degraded", database: "down", message: error.message });
   }
 });
 
@@ -58,6 +49,7 @@ api.use(customersRoutes); // M3: /auth/* and /customers/me/*
 api.use(selfServiceRoutes); // M3: orders, cancellations, reviews
 api.use("/payments/stripe", paymentsStripeRoutes); // M1
 api.use("/payments", paymentsRoutes); // M1 + M2 shared
+api.use("/contact", contactRoutes); // M8
 api.use("/admin", adminRoutes); // M8
 
 app.use("/api/v1", api);

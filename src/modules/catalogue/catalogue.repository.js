@@ -8,7 +8,7 @@ const SOLD_STATUSES = ["paid", "processing", "dispatched", "delivered"];
 // colors and sizes are built as JSON arrays; stock per size is summed across colours.
 const PRODUCT_SELECT = `
   SELECT
-    p.id, p.slug, p.name, p.collection, p.price, p.sale_price, p.badge,
+    p.id, p.slug, p.name, p.collection, p.price, p.sale_price, p.badge, p.is_new_arrival,
     p.description, p.fabric_care, p.created_at,
     cat.slug AS category, cat.name AS category_label,
     (SELECT i.url FROM product_images i
@@ -62,7 +62,7 @@ function buildFilters(filters, params) {
   const where = ["p.is_active", "cat.is_active"];
 
   if (filters.category) where.push(`cat.slug = ${add(filters.category)}`);
-  if (filters.collection === "new") where.push("p.badge = 'New'");
+  if (filters.collection === "new") where.push("p.is_new_arrival");
   if (filters.collection === "sale") where.push("p.sale_price IS NOT NULL");
 
   if (filters.q) {
