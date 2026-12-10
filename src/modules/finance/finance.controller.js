@@ -36,3 +36,25 @@ export const createExpenseCategory = handle(async (req, res) => {
 export const removeExpenseCategory = handle(async (req, res) => {
   res.json({ data: await service.removeExpenseCategory(parseId(req.params.id)) });
 });
+
+export const getProfitLossReport = handle(async (req, res) => {
+  res.json({ data: await service.getProfitLossReport(req.query) });
+});
+
+export const getSalesReport = handle(async (req, res) => {
+  res.json({ data: await service.getSalesReport(req.query) });
+});
+
+export const getProductProfitabilityReport = handle(async (req, res) => {
+  res.json({ data: await service.getProductProfitabilityReport(req.query) });
+});
+
+/** GET /product-costs?page=1&limit=20&categoryId=2&search=silk&missingCost=true&flag=loss&includeInactive=false&sort=productName&order=asc */
+export const listProductCosts = handle(async (req, res) => {
+  res.json(await service.listProductCosts(req.query));
+});
+
+/** GET /product-costs/:variantId returns one product-variant cost row and received lots. */
+export const getProductCost = handle(async (req, res) => {
+  res.json({ data: await service.getProductCost(parseId(req.params.variantId)) });
+});

@@ -27,7 +27,7 @@ api.get("/health", async (req, res) => {
 // Each member mounts their module router here once it exports one.
 api.use("/catalogue", catalogueRoutes); // M1
 api.use("/admin", productsRoutes); // M4
-api.use("/expenses", financeRoutes); // M7
+api.use("/finance", financeRoutes);
 
 app.use("/api/v1", api);
 

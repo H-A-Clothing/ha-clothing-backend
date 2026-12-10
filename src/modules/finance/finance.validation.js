@@ -130,3 +130,47 @@ export function parseExpenseListQuery(query = {}) {
   fail(errors);
   return { page, limit, offset: (page - 1) * limit, filters };
 }
+
+const PRODUCT_COST_SORTS = new Set(["productName", "currentUnitCost", "sellingPrice", "marginPct", "unitsInStock"]);
+
+function parseBooleanQuery(value, key, errors) {
+  if (value === undefined) return false;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  errors[key] = "Must be true or false";
+  return false;
+}
+
+// GET /product-costs query validation. Keep sort keys and filters explicit so
+// request values never become SQL identifiers.
+export function parseProductCostListQuery(query = {}) {
+  const errors = {};
+  const page = Number(query.page ?? 1);
+  const limit = Number(query.limit ?? 20);
+  if (!Number.isInteger(page) || page < 1) errors.page = "Page must be a positive integer";
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) errors.limit = "Limit must be between 1 and 100";
+
+  const filters = {};
+  if (query.categoryId !== undefined) {
+    const categoryId = Number(query.categoryId);
+    if (!Number.isInteger(categoryId) || categoryId <= 0) errors.categoryId = "Category must be a positive integer";
+    else filters.categoryId = categoryId;
+  }
+  if (query.search !== undefined) {
+    if (typeof query.search !== "string" || query.search.length > 100) errors.search = "Search must be 100 characters or fewer";
+    else filters.search = query.search.trim();
+  }
+  if (query.missingCost !== undefined) filters.missingCost = parseBooleanQuery(query.missingCost, "missingCost", errors);
+  if (query.includeInactive !== undefined) filters.includeInactive = parseBooleanQuery(query.includeInactive, "includeInactive", errors);
+  if (query.flag !== undefined) {
+    if (!new Set(["loss", "low_margin"]).has(query.flag)) errors.flag = "Flag must be loss or low_margin";
+    else filters.flag = query.flag;
+  }
+  const sort = query.sort ?? "productName";
+  if (!PRODUCT_COST_SORTS.has(sort)) errors.sort = `Sort must be one of: ${[...PRODUCT_COST_SORTS].join(", ")}`;
+  const order = query.order ?? "asc";
+  if (!new Set(["asc", "desc"]).has(order)) errors.order = "Order must be asc or desc";
+
+  fail(errors);
+  return { page, limit, offset: (page - 1) * limit, filters, sort, order };
+}
