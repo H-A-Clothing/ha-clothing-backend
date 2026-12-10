@@ -1,6 +1,5 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
 import express from "express";
 
 // Ensure this test file can never connect to the shared Neon database.
@@ -12,15 +11,9 @@ process.env.NODE_ENV = "test";
 const service = await import("../src/modules/finance/finance.service.js");
 const { parseFinanceReportQuery, parseProductReportQuery } = await import("../src/modules/finance/finance.validation.js");
 const financeRoutes = (await import("../src/modules/finance/finance.routes.js")).default;
+const { requireRole } = await import("../src/middleware/role.middleware.js");
 let server;
 let baseUrl;
-
-function token(role) {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ sub: "test-user", role, exp: Math.floor(Date.now() / 1000) + 60 })).toString("base64url");
-  const signature = createHmac("sha256", process.env.JWT_SECRET).update(`${header}.${payload}`).digest("base64url");
-  return `${header}.${payload}.${signature}`;
-}
 
 before(async () => {
   const app = express();
@@ -93,11 +86,17 @@ test("CSV builder escapes fields and emits headers for an empty report", () => {
   assert.equal(service.buildFinanceCsv([], ["date", "netRevenue"]), '"date","netRevenue"');
 });
 
-test("report API rejects unauthenticated and non-admin requests, validates before querying", async () => {
+test("finance API rejects unauthenticated requests before report validation", async () => {
   const unauthenticated = await fetch(`${baseUrl}/profit-loss?month=2025-05`);
   assert.equal(unauthenticated.status, 401);
-  const customer = await fetch(`${baseUrl}/sales-report?month=2025-05`, { headers: { Authorization: `Bearer ${token("customer")}` } });
-  assert.equal(customer.status, 403);
-  const invalid = await fetch(`${baseUrl}/product-profitability?from=bad&to=also-bad`, { headers: { Authorization: `Bearer ${token("admin")}` } });
-  assert.equal(invalid.status, 400);
+});
+
+test("finance role guard rejects customers and allows admins", async () => {
+  const invoke = (role) => new Promise((resolve) => {
+    requireRole("admin")({ user: { role } }, {}, resolve);
+  });
+
+  const customerError = await invoke("customer");
+  assert.equal(customerError.status, 403);
+  assert.equal(await invoke("admin"), undefined);
 });

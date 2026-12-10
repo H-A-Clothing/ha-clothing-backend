@@ -1,11 +1,12 @@
 // Promotion URL paths. Admin routes are mounted at /api/v1/admin, coupon check at /api/v1/coupons.
 import { Router } from "express";
+import { authenticate } from "../../middleware/auth.middleware.js";
+import { requireRole } from "../../middleware/role.middleware.js";
 import * as controller from "./promotions.controller.js";
 
 const router = Router();
 
-// TODO: once Members 3/8 merge the auth middleware, protect everything on this router with
-// router.use(authenticate, requireRole("admin", "manager"));
+router.use(authenticate, requireRole("admin"));
 
 router.get("/promotions", controller.listPromotions);
 router.post("/promotions", controller.createPromotion);

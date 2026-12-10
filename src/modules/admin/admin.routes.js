@@ -1,9 +1,12 @@
 // Admin URL paths for roles, staff management, and admin profile (Member 8).
 import express from "express";
 import * as adminController from "./admin.controller.js";
+import { authenticate } from "../../middleware/auth.middleware.js";
 import { requireAdmin, requireRole } from "../../middleware/role.middleware.js";
 
 const router = express.Router();
+
+router.use(authenticate);
 
 // Only full `admin` users can manage roles and staff assignments.
 router.get("/roles", requireRole("admin"), adminController.getRoles);
