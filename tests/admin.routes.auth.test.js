@@ -7,11 +7,12 @@ process.env.DATABASE_SSL = "false";
 process.env.JWT_SECRET = "admin-route-test-secret";
 process.env.NODE_ENV = "test";
 
-const [productsRoutes, promotionsRoutes, productImagesRoutes, financeRoutes, adminRoutes, systemRoutes, analyticsRoutes] =
+const [productsRoutes, promotionsRoutes, productImagesRoutes, orderOpsRoutes, financeRoutes, adminRoutes, systemRoutes, analyticsRoutes] =
   await Promise.all([
     import("../src/modules/products/products.routes.js"),
     import("../src/modules/promotions/promotions.routes.js"),
     import("../src/modules/product-images/product-images.routes.js"),
+    import("../src/modules/order-ops/order-ops.routes.js"),
     import("../src/modules/finance/finance.routes.js"),
     import("../src/modules/admin/admin.routes.js"),
     import("../src/modules/system/system.routes.js"),
@@ -24,6 +25,7 @@ let baseUrl;
 before(async () => {
   const app = express();
   app.use(express.json());
+  app.use("/api/v1/admin", orderOpsRoutes);
   app.use("/api/v1/admin", productsRoutes);
   app.use("/api/v1/admin", promotionsRoutes);
   app.use("/api/v1/admin", productImagesRoutes);
@@ -45,6 +47,8 @@ test("admin API route groups reject requests without authentication", async () =
   const cases = [
     ["GET", "/admin/products"],
     ["GET", "/admin/promotions"],
+    ["GET", "/admin/orders"],
+    ["GET", "/admin/orders/1"],
     ["POST", "/admin/products/1/images"],
     ["GET", "/admin/roles"],
     ["GET", "/admin/profile"],
