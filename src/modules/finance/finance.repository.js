@@ -192,12 +192,23 @@ export async function getProductReportTotals({ from, to, statuses, orderDateColu
 
 export async function getProductReportRows(filters, statuses, orderDateColumn) {
   const dateColumn = reportDateColumn(orderDateColumn);
+  const profitExpression =
+    "(COALESCE(SUM(oi.line_total), 0) - COALESCE(SUM(oi.unit_cost * oi.quantity), 0))";
+  const revenueExpression = "COALESCE(SUM(oi.line_total), 0)";
   const orderBy = {
+<<<<<<< HEAD
     profit_asc: '"profit"::numeric ASC NULLS LAST, product_name',
     profit_desc: '"profit"::numeric DESC NULLS LAST, product_name',
     revenue_desc: '"revenue"::numeric DESC, product_name',
     units_desc: '"units" DESC, product_name',
   }[filters.sort] ?? '"profit"::numeric ASC NULLS LAST, product_name';
+=======
+    profit_asc: `${profitExpression} ASC, product_name`,
+    profit_desc: `${profitExpression} DESC, product_name`,
+    revenue_desc: `${revenueExpression} DESC, product_name`,
+    units_desc: "units DESC, product_name",
+  }[filters.sort] ?? `${profitExpression} ASC, product_name`;
+>>>>>>> origin/develop
   const search = filters.search ? `%${filters.search.replace(/[\\%_]/g,"\\$&")}%` : "";
   const [{ rows },count] = await Promise.all([
     query(`WITH product_rows AS (
