@@ -210,8 +210,14 @@ function expenseGroup(name) {
   const normalized = String(name ?? "").toLowerCase();
   return Object.entries(EXPENSE_GROUP_MAP).find(([key]) => normalized.includes(key))?.[1] ?? "Other";
 }
-function metric(current, previous) {
-  return { current: fromCents(current), previous: fromCents(previous), changePct: reportPercentChange(current, previous) };
+export function metric(current, previous) {
+  const currentCents = toCents(current);
+  const previousCents = toCents(previous);
+  return {
+    current: fromCents(currentCents),
+    previous: fromCents(previousCents),
+    changePct: reportPercentChange(currentCents, previousCents),
+  };
 }
 async function reportCalculations(range) {
   const [totals, expenseRows] = await Promise.all([
