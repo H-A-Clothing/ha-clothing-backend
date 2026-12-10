@@ -168,6 +168,10 @@ export async function updateProduct(id, body) {
   return getProduct(id);
 }
 
+export async function deleteProduct(id) {
+  const deleted = await repo.softDeleteProduct(id);
+  if (!deleted) throw AppError.notFound("Product not found");
+}
 
 // ---- Variants ----
 // Readable, stable and unique, e.g. HA-12-3-M (product 12, colour 3, size M).

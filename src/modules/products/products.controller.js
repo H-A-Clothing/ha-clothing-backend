@@ -45,6 +45,10 @@ export const updateProduct = handle(async (req, res) => {
   res.json({ data: await service.updateProduct(parseId(req.params.id), req.body) });
 });
 
+export const deleteProduct = handle(async (req, res) => {
+  await service.deleteProduct(parseId(req.params.id));
+  res.status(204).end();
+});
 
 export const listVariants = handle(async (req, res) => {
   res.json({ data: await service.listVariants(parseId(req.params.id)) });

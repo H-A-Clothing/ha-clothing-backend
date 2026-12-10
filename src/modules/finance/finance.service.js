@@ -2,21 +2,7 @@
 import { withTransaction } from "../../config/database.js";
 import { AppError } from "../../utils/errors.js";
 import * as repo from "./finance.repository.js";
-import { parseExpenseListQuery, parseProductCostListQuery, validateCategory, validateExpense } from "./finance.validation.js";
-
-// Product-cost reporting constants. Keep here because this checkout has no
-// shared constants module.
-export const COST_RULE = "latest_received";
-export const LOW_MARGIN_THRESHOLD = 20;
-export const PRODUCT_COST_CURRENCY = "LKR";
-export const PRODUCT_COST_GAPS = [
-  "Current unit cost uses stock.unit_cost, which the supplied DDL defines as the inventory valuation cost; the DDL has no per-receipt cost history to independently verify the latest-lot rule",
-  "The supplied DDL has no purchase_orders, purchase_order_items, or suppliers tables; averageUnitCost, per-receipt unitCost, supplierName, lotLabel, and sourceCountry are unavailable",
-  "Units bought and latest received date are derived from positive stock_movements rows whose type is stock_in; the DDL has no received_quantity, lot_label, source_country, currency, exchange_rate, or supplier_id fields",
-  "Member 4 schema gap: product_variants.price_override is absent; sellingPrice therefore follows the available sale_price then price rule, and priceOverride is null",
-  "Shared auth gap: auth.middleware.js and role.middleware.js are placeholders; the new routes fail closed and need trusted middleware to attach req.user with its admin role",
-  "Member 2 schema mismatch: order_items has unit_cost, not unit_cost_at_sale; checkout must map the exported cost helper to its actual column",
-];
+import { parseExpenseListQuery, parseFinanceReportQuery, parseProductReportQuery, parseProductCostListQuery, validateCategory, validateExpense } from "./finance.validation.js";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -118,108 +104,300 @@ export async function removeExpenseCategory(id) {
   });
 }
 
-export async function listProductCosts(query) {
-  const { page, limit, offset, filters, sort, order } = parseProductCostListQuery(query);
-  const result = await repo.listProductCosts(filters, { page, limit, offset, sort, order, marginThreshold: LOW_MARGIN_THRESHOLD });
+// Finance reports configuration. Orders are consistently reported by placed_at,
+// the date column present in the Member 2 migration (paid_at is absent).
+export const REVENUE_STATUSES = ["paid", "processing", "dispatched", "delivered"];
+export const ORDER_DATE_COLUMN = "placed_at";
+export const EXPENSE_GROUPS = ["Marketing", "Delivery", "Packaging", "Fuel & travel", "Store costs", "Other"];
+export const EXPENSE_GROUP_MAP = {
+  marketing: "Marketing", boost: "Marketing", delivery: "Delivery", courier: "Delivery",
+  packaging: "Packaging", ribbon: "Packaging", fuel: "Fuel & travel", transport: "Fuel & travel",
+  travel: "Fuel & travel", rent: "Store costs", utilities: "Store costs", store: "Store costs",
+};
+export const LOW_MARGIN_THRESHOLD = 30;
+export const LOW_STOCK_SELL_THROUGH = 80;
+export const PRODUCT_COST_LOW_MARGIN_THRESHOLD = 20;
+const REPORT_CURRENCY = "LKR";
+const REPORT_GAPS = [
+  "orders.sales_channel is absent; channel filters are ignored and channel breakdowns are empty",
+  "orders uses placed_at, subtotal, discount_amount, tax_amount and total; the requested date/amount aliases are absent",
+  "order_items uses unit_cost; unit_cost_at_sale and lot_id are absent",
+  "payments uses provider_fee and provider; method and fee are absent",
+  "expenses has no status or amount_lkr; stored amounts are reported as supplied",
+  "expense_categories has no kind; expense group uses category-name mapping",
+  "purchase_orders and purchase_order_items are absent; lot report has no rows",
+  "v_order_financials, v_order_item_profit and v_daily_summary are absent",
+  "orders and payments default to USD; no exchange-rate source exists for the LKR report contract",
+];
+
+// Use integer cents for money calculations; do not convert monetary totals to JS floats.
+export function toCents(value) {
+  if (typeof value === "bigint") return value;
+  const [whole = "0", fraction = ""] = String(value ?? "0").split(".");
+  const sign = whole.startsWith("-") ? -1n : 1n;
+  const magnitude = whole.startsWith("-") ? whole.slice(1) : whole;
+  return sign * (BigInt(magnitude || "0") * 100n + BigInt((fraction + "00").slice(0, 2)));
+}
+export function fromCents(value) {
+  const cents = typeof value === "bigint"
+    ? value
+    : typeof value === "string" && value.includes(".")
+      ? toCents(value)
+      : BigInt(value);
+  const sign = cents < 0n ? "-" : "";
+  const magnitude = cents < 0n ? -cents : cents;
+  return `${sign}${magnitude / 100n}.${String(magnitude % 100n).padStart(2, "0")}`;
+}
+const addMoney = (...values) => values.reduce((sum, value) => sum + toCents(value), 0n);
+const minusMoney = (value) => fromCents(-toCents(value));
+export function reportPercentChange(current, previous) {
+  const prior = toCents(previous);
+  if (prior === 0n) return null;
+  return Number((Number(toCents(current) - prior) / Number(prior) * 100).toFixed(2));
+}
+export function reportMargin(profit, revenue) {
+  const base = toCents(revenue);
+  return base === 0n ? 0 : Number((Number(toCents(profit)) / Number(base) * 100).toFixed(2));
+}
+export function calculateReportProfit({ grossSales, discounts, cogs, operatingExpenses, paymentFees }) {
+  const netRevenue = addMoney(grossSales, minusMoney(discounts));
+  const grossProfit = addMoney(netRevenue, minusMoney(cogs));
+  const netProfit = addMoney(grossProfit, minusMoney(operatingExpenses), minusMoney(paymentFees));
+  return { netRevenue: fromCents(netRevenue), grossProfit: fromCents(grossProfit), netProfit: fromCents(netProfit) };
+}
+// Fallback allocation rule for a future lot query when order_items.lot_id is absent.
+export function allocateLotsFIFO(quantity, lots) {
+  let unsold = Number(quantity);
+  return [...lots].sort((a,b) => String(a.receivedDate).localeCompare(String(b.receivedDate))).map((lot) => {
+    const capacity = Number(lot.remaining ?? lot.receivedQuantity ?? 0);
+    const allocated = Math.min(Math.max(unsold, 0), capacity);
+    unsold -= allocated;
+    return { ...lot, allocated };
+  });
+}
+export function lotInventoryStatus({ lotProfit, remaining, lowStockThreshold = 3 }) {
+  if (toCents(lotProfit) < 0n) return "loss_maker";
+  if (Number(remaining) === 0) return "sold_out";
+  if (Number(remaining) <= Number(lowStockThreshold)) return "low_stock";
+  return "active";
+}
+export function sharesLargestRemainder(rows) {
+  if (!rows.length) return [];
+  const total = rows.reduce((sum,row) => sum + toCents(row.amount), 0n);
+  if (total === 0n) return rows.map((row) => ({ ...row, sharePct: 0 }));
+  const allocations = rows.map((row,index) => {
+    const numerator = toCents(row.amount) * 10000n;
+    return { index, points: numerator / total, remainder: numerator % total };
+  });
+  let remaining = Number(10000n - allocations.reduce((sum,item) => sum + item.points, 0n));
+  allocations.sort((a,b) => a.remainder === b.remainder ? a.index-b.index : a.remainder > b.remainder ? -1 : 1);
+  for (let index=0; index<remaining; index+=1) allocations[index].points += 1n;
+  allocations.sort((a,b)=>a.index-b.index);
+  return rows.map((row,index)=>({...row,sharePct:Number(allocations[index].points)/100}));
+}
+export function previousReportRange({ from, to }, month) {
+  if (month) {
+    const [year, monthNo] = month.split("-").map(Number);
+    const end = new Date(Date.UTC(year, monthNo - 1, 0));
+    const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
+    return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
+  }
+  const start = new Date(`${from}T00:00:00.000Z`);
+  const end = new Date(`${to}T00:00:00.000Z`);
+  const length = Math.floor((end - start) / 86400000) + 1;
+  const previousEnd = new Date(start);
+  previousEnd.setUTCDate(previousEnd.getUTCDate() - 1);
+  const previousStart = new Date(previousEnd);
+  previousStart.setUTCDate(previousStart.getUTCDate() - length + 1);
+  return { from: previousStart.toISOString().slice(0, 10), to: previousEnd.toISOString().slice(0, 10) };
+}
+function expenseGroup(name) {
+  const normalized = String(name ?? "").toLowerCase();
+  return Object.entries(EXPENSE_GROUP_MAP).find(([key]) => normalized.includes(key))?.[1] ?? "Other";
+}
+function metric(current, previous) {
+  // Repository aggregates are decimal strings (for example "0.00"), while
+  // intermediate report calculations use bigint cents. Normalize both forms
+  // before formatting so zero-result periods are safe too.
+  const currentCents = toCents(current);
+  const previousCents = toCents(previous);
   return {
-    currency: PRODUCT_COST_CURRENCY,
-    costRule: COST_RULE,
-    lowMarginThreshold: LOW_MARGIN_THRESHOLD,
-    data: result.rows,
-    summary: result.summary,
-    meta: { page, limit, total: Number(result.summary.totalVariants ?? 0) },
-    gaps: PRODUCT_COST_GAPS,
+    current: fromCents(currentCents),
+    previous: fromCents(previousCents),
+    changePct: reportPercentChange(currentCents, previousCents),
   };
 }
-
-function reportRange(query = {}) {
-  let from = query.from, to = query.to;
-  if (query.month !== undefined) {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(query.month)) throw AppError.badRequest("Invalid report month");
-    const [year, month] = query.month.split("-").map(Number);
-    from = query.month + "-01";
-    to = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-  }
-  if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) throw AppError.badRequest("A valid from/to date range or month is required");
-  const start = new Date(from + "T00:00:00.000Z"), end = new Date(to + "T00:00:00.000Z");
-  const days = Math.round((end - start) / 86400000) + 1;
-  return { from, to, previousTo: new Date(start.getTime() - 86400000).toISOString().slice(0, 10), previousFrom: new Date(start.getTime() - days * 86400000).toISOString().slice(0, 10) };
+async function reportCalculations(range) {
+  const [totals, expenseRows] = await Promise.all([
+    repo.getReportTotals({ ...range, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+    repo.getExpenseReportGroups(range),
+  ]);
+  const expenseGroups = Object.fromEntries(EXPENSE_GROUPS.map((name) => [name, 0n]));
+  for (const row of expenseRows) expenseGroups[expenseGroup(row.name)] += toCents(row.amount);
+  const expenses = expenseRows.reduce((sum, row) => sum + toCents(row.amount), 0n);
+  const { netRevenue, grossProfit, netProfit } = calculateReportProfit({
+    grossSales: totals.gross_sales, discounts: totals.discounts, cogs: totals.cogs,
+    operatingExpenses: fromCents(expenses), paymentFees: totals.payment_fees,
+  });
+  return { totals, expenseGroups, expenses: fromCents(expenses), netRevenue, grossProfit, netProfit };
 }
-
-const n = (value) => Number(value ?? 0);
-const change = (current, previous) => previous === 0 ? null : (current - previous) / Math.abs(previous) * 100;
-const metric = (current, previous) => ({ current, previous, changePct: change(current, previous) });
 
 export async function getProfitLossReport(query) {
-  const range = reportRange(query);
-  const [current, previous] = await Promise.all([
-    repo.getProfitLossReport({ ...range, previousFrom: range.from, previousTo: range.to }),
-    repo.getProfitLossReport({ ...range, from: range.previousFrom, to: range.previousTo, previousFrom: range.previousFrom, previousTo: range.previousTo }),
-  ]);
-  const values = (result) => {
-    const revenue = n(result.current.revenue), cogs = n(result.current.cogs), expenses = n(result.expenses.current), fees = n(result.fees.current);
-    return { revenue, cogs, gross: revenue - cogs, expenses, fees, net: revenue - cogs - expenses - fees };
+  const range = parseFinanceReportQuery(query);
+  const previous = previousReportRange(range, query.month);
+  const [currentReport, previousReport] = await Promise.all([reportCalculations(range), reportCalculations(previous)]);
+  const current = currentReport.totals;
+  const old = previousReport.totals;
+  const rows = [];
+  const push = (key, label, value, prior, type) => rows.push({
+    key, label, current: fromCents(value), previous: fromCents(prior),
+    changePct: reportPercentChange(value, prior),
+    drilldown: { type, params: { from: range.from, to: range.to } },
+  });
+  const sales = toCents(current.gross_sales);
+  const priorSales = toCents(old.gross_sales);
+  const discounts = -toCents(current.discounts);
+  const priorDiscounts = -toCents(old.discounts);
+  push("sales", "Sales (gross)", sales, priorSales, "orders");
+  push("discounts", "Discounts", discounts, priorDiscounts, "orders");
+  const net = sales + discounts;
+  const priorNet = priorSales + priorDiscounts;
+  push("netRevenue", "Net Revenue", net, priorNet, "orders");
+  const cogs = -toCents(current.cogs);
+  const priorCogs = -toCents(old.cogs);
+  push("cogs", "Cost of Products (COGS)", cogs, priorCogs, "costs");
+  const grossProfit = net + cogs;
+  const priorGrossProfit = priorNet + priorCogs;
+  push("grossProfit", "Gross Profit", grossProfit, priorGrossProfit, "profitability");
+  let expenseTotal = 0n;
+  let priorExpenseTotal = 0n;
+  for (const label of EXPENSE_GROUPS) {
+    const amount = currentReport.expenseGroups[label];
+    const priorAmount = previousReport.expenseGroups[label];
+    expenseTotal += amount;
+    priorExpenseTotal += priorAmount;
+    push(label.toLowerCase().replace(/[^a-z]+/g, "_"), label, -amount, -priorAmount, "expenses");
+  }
+  const fees = -toCents(current.payment_fees);
+  const priorFees = -toCents(old.payment_fees);
+  push("paymentFees", "Payment fees", fees, priorFees, "orders");
+  const netProfit = grossProfit - expenseTotal + fees;
+  const priorNetProfit = priorGrossProfit - priorExpenseTotal + priorFees;
+  push("netProfit", "Net Profit (What's left)", netProfit, priorNetProfit, "profitability");
+  return {
+    currency: REPORT_CURRENCY, range, previousRange: previous,
+    summary: {
+      netRevenue: { ...metric(net, priorNet), marginPct: reportMargin(grossProfit, net) },
+      grossProfit: { ...metric(grossProfit, priorGrossProfit), marginPct: reportMargin(grossProfit, net) },
+      operatingExpenses: metric(expenseTotal, priorExpenseTotal),
+      netProfit: { ...metric(netProfit, priorNetProfit), marginPct: reportMargin(netProfit, net) },
+    },
+    lines: rows, missingCostCount: Number(current.missing_cost_count), gaps: REPORT_GAPS,
   };
-  const now = values(current), before = values(previous);
-  return { currency: "LKR", range, lines: [
-    { key: "sales", label: "Sales (Net of discounts)", current: now.revenue, previous: before.revenue, changePct: change(now.revenue, before.revenue), drilldown: { type: "orders" } },
-    { key: "cogs", label: "Cost of Products (COGS)", current: -now.cogs, previous: -before.cogs, changePct: change(now.cogs, before.cogs), drilldown: { type: "costs" } },
-    { key: "grossProfit", label: "Gross Profit", current: now.gross, previous: before.gross, changePct: change(now.gross, before.gross), drilldown: { type: "profitability" } },
-    { key: "operatingExpenses", label: "Operating Expenses", current: -now.expenses, previous: -before.expenses, changePct: change(now.expenses, before.expenses), drilldown: { type: "expenses" } },
-    { key: "paymentFees", label: "Payment Processing Fees", current: -now.fees, previous: -before.fees, changePct: change(now.fees, before.fees), drilldown: { type: "orders" } },
-    { key: "netProfit", label: "Net Profit", current: now.net, previous: before.net, changePct: change(now.net, before.net) },
-  ], summary: {
-    netRevenue: metric(now.revenue, before.revenue),
-    grossProfit: { ...metric(now.gross, before.gross), marginPct: now.revenue ? now.gross / now.revenue * 100 : null },
-    operatingExpenses: metric(now.expenses, before.expenses),
-    netProfit: { ...metric(now.net, before.net), marginPct: now.revenue ? now.net / now.revenue * 100 : null },
-  } };
 }
 
 export async function getSalesReport(query) {
-  const range = reportRange(query);
-  const report = await repo.getSalesReport({ ...range, granularity: query.granularity === "month" ? "month" : "day" });
-  const current = report.current, previous = report.previous;
-  const aov = current.orderCount ? current.netRevenue / current.orderCount : 0;
-  const categoryTotal = report.byCategory.reduce((sum, row) => sum + n(row.amount), 0);
-  const paymentTotal = report.byPaymentMethod.reduce((sum, row) => sum + n(row.amount), 0);
-  const topAmount = n(report.topChannel?.amount);
-  return { currency: "LKR", range, granularity: query.granularity === "month" ? "month" : "day", rows: report.rows,
+  const range = parseFinanceReportQuery(query);
+  const granularity = query.granularity ?? "day";
+  if (!["day", "week", "month"].includes(granularity)) throw AppError.badRequest("Invalid report query", { granularity: "Granularity must be day, week, or month" });
+  const previous = previousReportRange(range, query.month);
+  const [current, old, rows, breakdowns] = await Promise.all([
+    repo.getReportTotals({ ...range, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+    repo.getReportTotals({ ...previous, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+    repo.getSalesReportRows({ ...range, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }, granularity),
+    repo.getSalesReportBreakdowns({ ...range, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+  ]);
+  const categories = sharesLargestRemainder(breakdowns.categories);
+  const methods = sharesLargestRemainder(breakdowns.methods);
+  return {
+    currency: REPORT_CURRENCY, range, granularity,
     summary: {
-      grossRevenue: metric(current.grossRevenue, previous.grossRevenue),
-      orderCount: metric(current.orderCount, previous.orderCount),
-      averageOrderValue: metric(aov, previous.averageOrderValue),
-      topChannel: report.topChannel ? { name: report.topChannel.channel, amount: topAmount, sharePct: current.grossRevenue ? topAmount / current.grossRevenue * 100 : 0 } : null,
+      grossRevenue: metric(current.gross_sales, old.gross_sales),
+      orderCount: { current: current.order_count, previous: old.order_count, changePct: old.order_count ? Number(((current.order_count-old.order_count)/old.order_count*100).toFixed(2)) : null },
+      averageOrderValue: metric(current.average_order_value, old.average_order_value),
+      topChannel: { name: null, sharePct: null, amount: "0.00" },
     },
-    byCategory: report.byCategory.map((row) => ({ ...row, sharePct: categoryTotal ? n(row.amount) / categoryTotal * 100 : 0 })),
-    byPaymentMethod: report.byPaymentMethod.map((row) => ({ ...row, sharePct: paymentTotal ? n(row.amount) / paymentTotal * 100 : 0 })),
+    rows: rows.map((row) => ({ date: row.date, orders: row.orders, grossSales: row.gross_sales, discounts: row.discounts, netRevenue: row.net_revenue, aov: row.aov })),
+    byCategory: categories, byPaymentMethod: methods, byChannel: [],
+    missingCostCount: Number(current.missing_cost_count), gaps: REPORT_GAPS,
   };
 }
 
 export async function getProductProfitabilityReport(query) {
-  const range = reportRange(query);
-  const page = Math.max(1, Number(query.page) || 1), limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
-  const result = await repo.getProductProfitabilityReport({ ...range, search: String(query.search ?? "").trim(), limit, offset: (page - 1) * limit });
-  const revenue = n(result.totals?.revenue), cogs = n(result.totals?.cogs), profit = revenue - cogs;
-  return { currency: "LKR", range, rows: result.rows.map((row) => ({ ...row, units: n(row.units), revenue: n(row.revenue), cogs: n(row.cogs), profit: n(row.profit), marginPct: row.marginPct == null ? null : n(row.marginPct), flags: n(row.profit) < 0 ? ["loss"] : [] })),
-    summary: { totalRevenue: metric(revenue, result.previousRevenue), totalCogs: cogs, cogsPct: revenue ? cogs / revenue * 100 : null, grossProfit: profit, averageMarginPct: revenue ? profit / revenue * 100 : null, lossMakerCount: n(result.totals?.losses) },
-    meta: { page, limit, total: Number(result.total) }, gaps: PRODUCT_COST_GAPS };
+  const filters = parseProductReportQuery(query);
+  const previous = previousReportRange(filters, query.month);
+  const [current, old, result] = await Promise.all([
+    repo.getProductReportTotals({ ...filters, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+    repo.getProductReportTotals({ ...previous, statuses: REVENUE_STATUSES, orderDateColumn: ORDER_DATE_COLUMN }),
+    filters.view === "lot" ? repo.getLotReportRows(filters, REVENUE_STATUSES) : repo.getProductReportRows(filters, REVENUE_STATUSES, ORDER_DATE_COLUMN),
+  ]);
+  const totalRevenue = toCents(current.revenue);
+  const totalCogs = toCents(current.cogs);
+  const profit = totalRevenue - totalCogs;
+  const rows = filters.view === "lot" ? result.rows.map((row) => ({
+    ...row, status: lotInventoryStatus({ lotProfit: row.lotProfit, remaining: row.remaining, lowStockThreshold: row.lowStockThreshold }),
+  })) : result.rows.map((row) => {
+    const rowProfit = toCents(row.profit);
+    const rowMargin = reportMargin(rowProfit, row.revenue);
+    return { ...row, marginPct: rowMargin, flags: [...(rowProfit < 0n ? ["loss"] : []), ...(rowMargin < LOW_MARGIN_THRESHOLD ? ["low_margin"] : [])] };
+  });
+  return {
+    currency: REPORT_CURRENCY, range: { from: filters.from, to: filters.to }, view: filters.view,
+    summary: {
+      totalRevenue: metric(totalRevenue, old.revenue), totalCogs: fromCents(totalCogs),
+      cogsPct: reportMargin(totalCogs, totalRevenue), grossProfit: fromCents(profit),
+      averageMarginPct: reportMargin(profit, totalRevenue), lossMakerCount: Number(current.loss_maker_count),
+    },
+    rows, meta: { page: filters.page, limit: filters.limit, total: result.total },
+    missingCostCount: Number(current.missing_cost_count), gaps: filters.view === "lot"
+      ? [...REPORT_GAPS, "Lot rows cannot be returned until Member 5 purchase-order tables are merged"] : REPORT_GAPS,
+  };
+}
+
+export async function listProductCosts(query) {
+  const { page, limit, offset, filters, sort, order } = parseProductCostListQuery(query);
+  const result = await repo.listProductCosts(filters, { page, limit, offset, sort, order, marginThreshold: PRODUCT_COST_LOW_MARGIN_THRESHOLD });
+  return { currency: REPORT_CURRENCY, data: result.rows, summary: result.summary,
+    meta: { page, limit, total: Number(result.summary.totalVariants ?? 0) } };
 }
 
 export async function getProductCost(variantId) {
-  const row = await repo.findProductCostByVariantId(variantId, LOW_MARGIN_THRESHOLD);
+  const row = await repo.findProductCostByVariantId(variantId, PRODUCT_COST_LOW_MARGIN_THRESHOLD);
   if (!row) throw AppError.notFound("Product variant not found");
-  return { ...row, currency: PRODUCT_COST_CURRENCY, costRule: COST_RULE, lowMarginThreshold: LOW_MARGIN_THRESHOLD, gaps: PRODUCT_COST_GAPS };
+  return { ...row, currency: REPORT_CURRENCY };
 }
 
-/** Member 2 contract: current latest-received unit cost as a 2-decimal string or null. */
 export async function getCurrentUnitCost(variantId, client) {
   return repo.findCurrentUnitCost(variantId, client);
 }
 
-/** Member 2 contract: one map entry per requested variant, suitable inside a transaction. */
 export async function getCurrentUnitCosts(variantIds, client) {
   const rows = await repo.findCurrentUnitCosts(variantIds, client);
   const byId = new Map(rows.map((row) => [Number(row.variant_id), row.current_unit_cost ?? null]));
-  return new Map(variantIds.map((variantId) => [variantId, byId.get(Number(variantId)) ?? null]));
+  return new Map(variantIds.map((id) => [id, byId.get(Number(id)) ?? null]));
+}
+
+function csvCell(value) {
+  const text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  return `"${text.replaceAll('"', '""')}"`;
+}
+export function buildFinanceCsv(rows, headers = []) {
+  const keys = rows.length ? Object.keys(rows[0]) : headers;
+  return [keys.map(csvCell).join(","), ...rows.map((row) => keys.map((key) => csvCell(row[key])).join(","))].join("\r\n");
+}
+export async function exportFinanceReport(report, query) {
+  if (query.format && query.format !== "csv") throw AppError.badRequest("Only CSV export is available");
+  if (report === "profit-loss") {
+    const data = await getProfitLossReport(query);
+    return buildFinanceCsv(data.lines, ["key","label","current","previous","changePct","drilldown"]);
+  }
+  if (report === "sales-report") {
+    const data = await getSalesReport(query);
+    return buildFinanceCsv(data.rows, ["date","orders","grossSales","discounts","netRevenue","aov"]);
+  }
+  if (report === "product-profitability") {
+    const data = await getProductProfitabilityReport(query);
+    return buildFinanceCsv(data.rows, ["product_id","variant_id","product_name","sku","category","units","revenue","cogs","profit","marginPct","flags"]);
+  }
+  throw AppError.badRequest("Unknown report. Use profit-loss, sales-report, or product-profitability");
 }

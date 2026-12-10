@@ -37,24 +37,31 @@ export const removeExpenseCategory = handle(async (req, res) => {
   res.json({ data: await service.removeExpenseCategory(parseId(req.params.id)) });
 });
 
+/** GET /api/v1/finance/profit-loss?month=YYYY-MM or ?from=YYYY-MM-DD&to=YYYY-MM-DD */
 export const getProfitLossReport = handle(async (req, res) => {
   res.json({ data: await service.getProfitLossReport(req.query) });
 });
 
+/** GET /api/v1/finance/sales-report with granularity=day|week|month. */
 export const getSalesReport = handle(async (req, res) => {
   res.json({ data: await service.getSalesReport(req.query) });
 });
 
+/** GET /api/v1/finance/product-profitability with view, category, search, sort and pagination filters. */
 export const getProductProfitabilityReport = handle(async (req, res) => {
   res.json({ data: await service.getProductProfitabilityReport(req.query) });
 });
 
-/** GET /product-costs?page=1&limit=20&categoryId=2&search=silk&missingCost=true&flag=loss&includeInactive=false&sort=productName&order=asc */
 export const listProductCosts = handle(async (req, res) => {
   res.json(await service.listProductCosts(req.query));
 });
 
-/** GET /product-costs/:variantId returns one product-variant cost row and received lots. */
 export const getProductCost = handle(async (req, res) => {
   res.json({ data: await service.getProductCost(parseId(req.params.variantId)) });
+});
+
+/** GET /api/v1/finance/export/:report; streams the requested report as escaped CSV. */
+export const exportFinanceReport = handle(async (req, res) => {
+  const csv = await service.exportFinanceReport(req.params.report, req.query);
+  res.type("text/csv").set("Content-Disposition", `attachment; filename="${req.params.report}.csv"`).send(csv);
 });

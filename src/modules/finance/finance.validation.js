@@ -131,8 +131,63 @@ export function parseExpenseListQuery(query = {}) {
   return { page, limit, offset: (page - 1) * limit, filters };
 }
 
-const PRODUCT_COST_SORTS = new Set(["productName", "currentUnitCost", "sellingPrice", "marginPct", "unitsInStock"]);
+// Finance report date/filter parsing. One period is required; absent filters use this month.
+function validReportDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
 
+export function parseFinanceReportQuery(query = {}) {
+  const errors = {};
+  let from = query.from;
+  let to = query.to;
+  if (query.month !== undefined) {
+    if (query.from !== undefined || query.to !== undefined) errors.month = "Use month or from/to, not both";
+    if (typeof query.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(query.month)) {
+      errors.month = "Month must use YYYY-MM format";
+    } else {
+      const [year, month] = query.month.split("-").map(Number);
+      from = `${query.month}-01`;
+      to = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+    }
+  } else if (from === undefined && to === undefined) {
+    const now = new Date();
+    from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
+    to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  }
+  if (!validReportDate(from)) errors.from = "From must be a valid YYYY-MM-DD date";
+  if (!validReportDate(to)) errors.to = "To must be a valid YYYY-MM-DD date";
+  if (validReportDate(from) && validReportDate(to)) {
+    if (from > to) errors.to = "To must be on or after from";
+    const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 + 1;
+    if (days > 366) errors.to = "Report date range cannot exceed 366 days";
+  }
+  if (query.channel !== undefined && !["website", "store"].includes(query.channel)) errors.channel = "Channel must be website or store";
+  if (Object.keys(errors).length) throw AppError.badRequest("Invalid report query", errors);
+  return { from, to, channel: query.channel };
+}
+
+export function parseProductReportQuery(query = {}) {
+  const range = parseFinanceReportQuery(query);
+  const view = query.view ?? "product";
+  const page = Number(query.page ?? 1);
+  const limit = Number(query.limit ?? 20);
+  const categoryId = query.categoryId === undefined ? null : Number(query.categoryId);
+  const search = typeof query.search === "string" ? query.search.trim() : "";
+  const sort = query.sort ?? "profit_asc";
+  const errors = {};
+  if (!new Set(["product", "lot"]).has(view)) errors.view = "View must be product or lot";
+  if (!Number.isInteger(page) || page < 1) errors.page = "Page must be a positive integer";
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) errors.limit = "Limit must be between 1 and 100";
+  if (categoryId !== null && (!Number.isInteger(categoryId) || categoryId < 1)) errors.categoryId = "Category id must be a positive integer";
+  if (search.length > 100) errors.search = "Search must be 100 characters or fewer";
+  if (!["profit_asc", "profit_desc", "revenue_desc", "units_desc"].includes(sort)) errors.sort = "Unsupported sort option";
+  if (Object.keys(errors).length) throw AppError.badRequest("Invalid report query", errors);
+  return { ...range, view, page, limit, offset: (page - 1) * limit, categoryId, search, sort };
+}
+
+const PRODUCT_COST_SORTS = new Set(["productName", "currentUnitCost", "sellingPrice", "marginPct", "unitsInStock"]);
 function parseBooleanQuery(value, key, errors) {
   if (value === undefined) return false;
   if (value === "true") return true;
@@ -141,15 +196,11 @@ function parseBooleanQuery(value, key, errors) {
   return false;
 }
 
-// GET /product-costs query validation. Keep sort keys and filters explicit so
-// request values never become SQL identifiers.
 export function parseProductCostListQuery(query = {}) {
   const errors = {};
-  const page = Number(query.page ?? 1);
-  const limit = Number(query.limit ?? 20);
+  const page = Number(query.page ?? 1), limit = Number(query.limit ?? 20);
   if (!Number.isInteger(page) || page < 1) errors.page = "Page must be a positive integer";
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) errors.limit = "Limit must be between 1 and 100";
-
   const filters = {};
   if (query.categoryId !== undefined) {
     const categoryId = Number(query.categoryId);
@@ -163,14 +214,12 @@ export function parseProductCostListQuery(query = {}) {
   if (query.missingCost !== undefined) filters.missingCost = parseBooleanQuery(query.missingCost, "missingCost", errors);
   if (query.includeInactive !== undefined) filters.includeInactive = parseBooleanQuery(query.includeInactive, "includeInactive", errors);
   if (query.flag !== undefined) {
-    if (!new Set(["loss", "low_margin"]).has(query.flag)) errors.flag = "Flag must be loss or low_margin";
+    if (!["loss", "low_margin"].includes(query.flag)) errors.flag = "Flag must be loss or low_margin";
     else filters.flag = query.flag;
   }
-  const sort = query.sort ?? "productName";
-  if (!PRODUCT_COST_SORTS.has(sort)) errors.sort = `Sort must be one of: ${[...PRODUCT_COST_SORTS].join(", ")}`;
-  const order = query.order ?? "asc";
-  if (!new Set(["asc", "desc"]).has(order)) errors.order = "Order must be asc or desc";
-
+  const sort = query.sort ?? "productName", order = query.order ?? "asc";
+  if (!PRODUCT_COST_SORTS.has(sort)) errors.sort = "Unsupported sort option";
+  if (!["asc", "desc"].includes(order)) errors.order = "Order must be asc or desc";
   fail(errors);
   return { page, limit, offset: (page - 1) * limit, filters, sort, order };
 }

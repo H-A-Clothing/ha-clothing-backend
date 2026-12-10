@@ -22,7 +22,8 @@ function toProduct(row) {
     collection: row.collection,
     price,
     salePrice,
-    badge: row.badge ?? (salePrice !== null ? "Sale" : null),
+    badge: row.badge ?? (row.is_new_arrival ? "New" : salePrice !== null ? "Sale" : null),
+    isNewArrival: row.is_new_arrival,
     image: row.image,
     colors: row.colors,
     sizes: row.sizes,
@@ -62,8 +63,15 @@ export async function getProduct(slug) {
   const row = await repository.findProductBySlug(slug);
   if (!row) throw AppError.notFound("Product not found");
 
-  const related = await repository.findRelatedProducts(row.id, row.category);
-  return { ...toProduct(row), related: related.map(toProduct) };
+  const [images, related] = await Promise.all([
+    repository.findProductImages(row.id),
+    repository.findRelatedProducts(row.id, row.category),
+  ]);
+  return {
+    ...toProduct(row),
+    images: images.map(({ url, alt_text }) => ({ url, altText: alt_text || row.name })),
+    related: related.map(toProduct),
+  };
 }
 
 export async function listCategories() {
@@ -73,6 +81,7 @@ export async function listCategories() {
     label: row.name,
     note: row.description,
     count: row.count,
+    image: row.image,
   }));
 }
 
