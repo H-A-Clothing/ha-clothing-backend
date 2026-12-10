@@ -36,6 +36,19 @@ test("report money calculations preserve cents and reconcile totals", () => {
   assert.equal(service.reportPercentChange("10.00", "0.00"), null);
 });
 
+test("report metrics accept decimal amounts and integer cents", () => {
+  assert.deepEqual(service.metric(12550n, "100.25"), {
+    current: "125.50",
+    previous: "100.25",
+    changePct: 25.19,
+  });
+  assert.deepEqual(service.metric("0.00", "0.00"), {
+    current: "0.00",
+    previous: "0.00",
+    changePct: null,
+  });
+});
+
 test("sample calculations satisfy all four cross-report reconciliation equations", () => {
   const acceptedOrders = [{ subtotal: "60000.00", discount: "0.00", lineTotal: "60000.00", cogs: "42000.00" }, { subtotal: "40000.00", discount: "0.00", lineTotal: "40000.00", cogs: "28000.00" }];
   const pnlGross = acceptedOrders.reduce((sum, order) => sum + service.toCents(order.subtotal), 0n);

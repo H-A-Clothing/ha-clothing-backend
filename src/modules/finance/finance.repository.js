@@ -193,20 +193,20 @@ export async function getProductReportTotals({ from, to, statuses, orderDateColu
 export async function getProductReportRows(filters, statuses, orderDateColumn) {
   const dateColumn = reportDateColumn(orderDateColumn);
   const orderBy = {
-    profit_asc: '"profit"::numeric ASC NULLS LAST, product_name',
-    profit_desc: '"profit"::numeric DESC NULLS LAST, product_name',
-    revenue_desc: '"revenue"::numeric DESC, product_name',
-    units_desc: '"units" DESC, product_name',
-  }[filters.sort] ?? '"profit"::numeric ASC NULLS LAST, product_name';
+    profit_asc: "profit ASC NULLS LAST, product_name",
+    profit_desc: "profit DESC NULLS LAST, product_name",
+    revenue_desc: "revenue DESC, product_name",
+    units_desc: "units DESC, product_name",
+  }[filters.sort] ?? "profit ASC NULLS LAST, product_name";
   const search = filters.search ? `%${filters.search.replace(/[\\%_]/g,"\\$&")}%` : "";
   const [{ rows },count] = await Promise.all([
     query(`WITH product_rows AS (
       SELECT COALESCE(oi.product_id,v.product_id) AS product_id,oi.variant_id,
         COALESCE(p.name,oi.product_name) AS product_name,oi.sku,c.name AS category,
         COALESCE(SUM(oi.quantity),0)::int AS units,
-        COALESCE(SUM(oi.line_total),0)::${REPORT_MONEY} AS revenue,
+        COALESCE(SUM(oi.line_total),0)::numeric(20,2) AS revenue,
         COALESCE(SUM(oi.unit_cost*oi.quantity),0)::${REPORT_MONEY} AS cogs,
-        (COALESCE(SUM(oi.line_total),0)-COALESCE(SUM(oi.unit_cost*oi.quantity),0))::${REPORT_MONEY} AS profit,
+        (COALESCE(SUM(oi.line_total),0)-COALESCE(SUM(oi.unit_cost*oi.quantity),0))::numeric(20,2) AS profit,
         COUNT(*) FILTER(WHERE COALESCE(oi.unit_cost,0)=0)::int AS missing_cost_count
       FROM order_items oi JOIN orders o ON o.id=oi.order_id
       LEFT JOIN product_variants v ON v.id=oi.variant_id

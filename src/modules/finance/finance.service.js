@@ -215,7 +215,7 @@ function expenseGroup(name) {
   const normalized = String(name ?? "").toLowerCase();
   return Object.entries(EXPENSE_GROUP_MAP).find(([key]) => normalized.includes(key))?.[1] ?? "Other";
 }
-function metric(current, previous) {
+export function metric(current, previous) {
   // Repository aggregates are decimal strings (for example "0.00"), while
   // intermediate report calculations use bigint cents. Normalize both forms
   // before formatting so zero-result periods are safe too.
