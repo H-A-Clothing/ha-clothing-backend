@@ -323,6 +323,55 @@ export async function getSalesReport(query) {
   };
 }
 
+export function formatFinancialTrendRows(rows) {
+  return rows.map((row) => {
+    const netRevenue = toCents(row.net_revenue);
+    const cogs = toCents(row.cogs);
+    const operatingExpenses = toCents(row.operating_expenses);
+    const paymentFees = toCents(row.payment_fees);
+    return {
+      date: row.date,
+      netRevenue: fromCents(netRevenue),
+      cogs: fromCents(cogs),
+      operatingExpenses: fromCents(operatingExpenses),
+      paymentFees: fromCents(paymentFees),
+      netProfit: fromCents(netRevenue - cogs - operatingExpenses - paymentFees),
+      missingCostCount: Number(row.missing_cost_count),
+    };
+  });
+}
+
+export async function getFinancialTrendReport(query) {
+  const range = parseFinanceReportQuery(query);
+  if (query.granularity !== undefined && query.granularity !== "day") {
+    throw AppError.badRequest("Invalid report query", {
+      granularity: "Granularity must be day",
+    });
+  }
+  const rows = await repo.getFinancialTrendRows({
+    ...range,
+    statuses: REVENUE_STATUSES,
+    orderDateColumn: ORDER_DATE_COLUMN,
+  });
+  const missingCostCount = rows.reduce(
+    (total, row) => total + Number(row.missing_cost_count),
+    0,
+  );
+  return {
+    currency: null,
+    range,
+    granularity: "day",
+    rows: formatFinancialTrendRows(rows),
+    missingCostCount,
+    warnings: [
+      "Source currencies are not normalized; verify sales and expenses use the same currency before interpreting profit.",
+      ...(missingCostCount > 0
+        ? ["Items without a recorded unit cost are treated as zero in the profit calculation."]
+        : []),
+    ],
+  };
+}
+
 export async function getProductProfitabilityReport(query) {
   const filters = parseProductReportQuery(query);
   const previous = previousReportRange(filters, query.month);

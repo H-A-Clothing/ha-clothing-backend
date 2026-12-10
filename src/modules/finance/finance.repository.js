@@ -160,6 +160,56 @@ export async function getSalesReportRows({ from, to, statuses, orderDateColumn }
   return rows;
 }
 
+export async function getFinancialTrendRows({ from, to, statuses, orderDateColumn }, executor = query) {
+  const dateColumn = reportDateColumn(orderDateColumn);
+  const { rows } = await execute(executor, `WITH calendar AS (
+      SELECT generate_series($1::date, $2::date, INTERVAL '1 day')::date AS report_date
+    ), sales AS (
+      SELECT o.${dateColumn}::date AS report_date,
+        SUM(o.subtotal - o.discount_amount) AS net_revenue
+      FROM orders o
+      WHERE o.status::text = ANY($3::text[])
+        AND o.${dateColumn}::date BETWEEN $1 AND $2
+      GROUP BY o.${dateColumn}::date
+    ), costs AS (
+      SELECT o.${dateColumn}::date AS report_date,
+        SUM(oi.unit_cost * oi.quantity) AS cogs,
+        COUNT(*) FILTER (WHERE COALESCE(oi.unit_cost, 0) = 0)::int AS missing_cost_count
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.status::text = ANY($3::text[])
+        AND o.${dateColumn}::date BETWEEN $1 AND $2
+      GROUP BY o.${dateColumn}::date
+    ), fees AS (
+      SELECT o.${dateColumn}::date AS report_date,
+        SUM(p.provider_fee) AS payment_fees
+      FROM payments p
+      JOIN orders o ON o.id = p.order_id
+      WHERE p.status = 'succeeded'
+        AND o.status::text = ANY($3::text[])
+        AND o.${dateColumn}::date BETWEEN $1 AND $2
+      GROUP BY o.${dateColumn}::date
+    ), expenses AS (
+      SELECT e.expense_date AS report_date, SUM(e.amount) AS operating_expenses
+      FROM expenses e
+      WHERE e.expense_date BETWEEN $1 AND $2
+      GROUP BY e.expense_date
+    )
+    SELECT to_char(calendar.report_date, 'YYYY-MM-DD') AS date,
+      COALESCE(sales.net_revenue, 0)::${REPORT_MONEY} AS net_revenue,
+      COALESCE(costs.cogs, 0)::${REPORT_MONEY} AS cogs,
+      COALESCE(expenses.operating_expenses, 0)::${REPORT_MONEY} AS operating_expenses,
+      COALESCE(fees.payment_fees, 0)::${REPORT_MONEY} AS payment_fees,
+      COALESCE(costs.missing_cost_count, 0)::int AS missing_cost_count
+    FROM calendar
+    LEFT JOIN sales ON sales.report_date = calendar.report_date
+    LEFT JOIN costs ON costs.report_date = calendar.report_date
+    LEFT JOIN fees ON fees.report_date = calendar.report_date
+    LEFT JOIN expenses ON expenses.report_date = calendar.report_date
+    ORDER BY calendar.report_date`, [from, to, statuses]);
+  return rows;
+}
+
 export async function getSalesReportBreakdowns({ from, to, statuses, orderDateColumn }) {
   const dateColumn = reportDateColumn(orderDateColumn);
   const [categories, methods] = await Promise.all([
