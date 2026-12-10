@@ -20,6 +20,7 @@ router.use(authenticate, requireRole("admin"));
 
 router.get("/profit-loss", controller.getProfitLossReport);
 router.get("/sales-report", controller.getSalesReport);
+router.get("/financial-trend", controller.getFinancialTrendReport);
 router.get("/product-profitability", controller.getProductProfitabilityReport);
 router.get("/export/:report", controller.exportFinanceReport);
 router.get("/product-costs", controller.listProductCosts);

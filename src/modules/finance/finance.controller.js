@@ -47,6 +47,10 @@ export const getSalesReport = handle(async (req, res) => {
   res.json({ data: await service.getSalesReport(req.query) });
 });
 
+export const getFinancialTrendReport = handle(async (req, res) => {
+  res.json({ data: await service.getFinancialTrendReport(req.query) });
+});
+
 /** GET /api/v1/finance/product-profitability with view, category, search, sort and pagination filters. */
 export const getProductProfitabilityReport = handle(async (req, res) => {
   res.json({ data: await service.getProductProfitabilityReport(req.query) });

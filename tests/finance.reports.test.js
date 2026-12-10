@@ -9,6 +9,7 @@ process.env.JWT_SECRET = "finance-report-test-secret";
 process.env.NODE_ENV = "test";
 
 const service = await import("../src/modules/finance/finance.service.js");
+const repository = await import("../src/modules/finance/finance.repository.js");
 const { parseFinanceReportQuery, parseProductReportQuery } = await import("../src/modules/finance/finance.validation.js");
 const financeRoutes = (await import("../src/modules/finance/finance.routes.js")).default;
 const { requireRole } = await import("../src/middleware/role.middleware.js");
@@ -47,6 +48,66 @@ test("report metrics accept decimal amounts and integer cents", () => {
     previous: "0.00",
     changePct: null,
   });
+});
+
+test("financial trend rows calculate daily net profit using exact cents", () => {
+  const rows = service.formatFinancialTrendRows([
+    {
+      date: "2025-05-01",
+      net_revenue: "100.10",
+      cogs: "50.03",
+      operating_expenses: "10.02",
+      payment_fees: "1.05",
+      missing_cost_count: 2,
+    },
+    {
+      date: "2025-05-02",
+      net_revenue: "0.00",
+      cogs: "0.00",
+      operating_expenses: "0.00",
+      payment_fees: "0.00",
+      missing_cost_count: 0,
+    },
+  ]);
+  assert.deepEqual(rows, [
+    {
+      date: "2025-05-01",
+      netRevenue: "100.10",
+      cogs: "50.03",
+      operatingExpenses: "10.02",
+      paymentFees: "1.05",
+      netProfit: "39.00",
+      missingCostCount: 2,
+    },
+    {
+      date: "2025-05-02",
+      netRevenue: "0.00",
+      cogs: "0.00",
+      operatingExpenses: "0.00",
+      paymentFees: "0.00",
+      netProfit: "0.00",
+      missingCostCount: 0,
+    },
+  ]);
+});
+
+test("financial trend repository requests every calendar day with validated filters", async () => {
+  let capturedQuery;
+  const rows = await repository.getFinancialTrendRows(
+    {
+      from: "2025-05-01",
+      to: "2025-05-30",
+      statuses: ["paid"],
+      orderDateColumn: "placed_at",
+    },
+    async (sql, params) => {
+      capturedQuery = { sql, params };
+      return { rows: [{ date: "2025-05-01", net_revenue: "10.00" }] };
+    },
+  );
+  assert.match(capturedQuery.sql, /generate_series/);
+  assert.deepEqual(capturedQuery.params, ["2025-05-01", "2025-05-30", ["paid"]]);
+  assert.deepEqual(rows, [{ date: "2025-05-01", net_revenue: "10.00" }]);
 });
 
 test("sample calculations satisfy all four cross-report reconciliation equations", () => {
@@ -101,6 +162,13 @@ test("CSV builder escapes fields and emits headers for an empty report", () => {
 
 test("finance API rejects unauthenticated requests before report validation", async () => {
   const unauthenticated = await fetch(`${baseUrl}/profit-loss?month=2025-05`);
+  assert.equal(unauthenticated.status, 401);
+});
+
+test("financial trend API requires admin authentication", async () => {
+  const unauthenticated = await fetch(
+    `${baseUrl}/financial-trend?from=2025-05-01&to=2025-05-30`,
+  );
   assert.equal(unauthenticated.status, 401);
 });
 
