@@ -17,6 +17,7 @@ import contactRoutes from "./modules/contact/contact.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 import systemRoutes from "./modules/system/system.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
+import orderOpsRoutes from "./modules/order-ops/order-ops.routes.js";
 
 export const app = express();
 app.use(cors({ origin: env.corsOrigin }));
@@ -35,6 +36,7 @@ api.get("/health", async (req, res) => {
 });
 
 // Each member mounts their module router here once it exports one.
+api.use("/admin", orderOpsRoutes); // Admin order listing and details
 api.use("/catalogue", catalogueRoutes); // M1
 api.use("/admin", productsRoutes); // M4
 api.use("/admin", promotionsRoutes); // M4
