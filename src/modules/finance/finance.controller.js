@@ -52,6 +52,14 @@ export const getProductProfitabilityReport = handle(async (req, res) => {
   res.json({ data: await service.getProductProfitabilityReport(req.query) });
 });
 
+export const listProductCosts = handle(async (req, res) => {
+  res.json(await service.listProductCosts(req.query));
+});
+
+export const getProductCost = handle(async (req, res) => {
+  res.json({ data: await service.getProductCost(parseId(req.params.variantId)) });
+});
+
 /** GET /api/v1/finance/export/:report; streams the requested report as escaped CSV. */
 export const exportFinanceReport = handle(async (req, res) => {
   const csv = await service.exportFinanceReport(req.params.report, req.query);

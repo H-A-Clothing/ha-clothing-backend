@@ -186,3 +186,40 @@ export function parseProductReportQuery(query = {}) {
   if (Object.keys(errors).length) throw AppError.badRequest("Invalid report query", errors);
   return { ...range, view, page, limit, offset: (page - 1) * limit, categoryId, search, sort };
 }
+
+const PRODUCT_COST_SORTS = new Set(["productName", "currentUnitCost", "sellingPrice", "marginPct", "unitsInStock"]);
+function parseBooleanQuery(value, key, errors) {
+  if (value === undefined) return false;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  errors[key] = "Must be true or false";
+  return false;
+}
+
+export function parseProductCostListQuery(query = {}) {
+  const errors = {};
+  const page = Number(query.page ?? 1), limit = Number(query.limit ?? 20);
+  if (!Number.isInteger(page) || page < 1) errors.page = "Page must be a positive integer";
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) errors.limit = "Limit must be between 1 and 100";
+  const filters = {};
+  if (query.categoryId !== undefined) {
+    const categoryId = Number(query.categoryId);
+    if (!Number.isInteger(categoryId) || categoryId <= 0) errors.categoryId = "Category must be a positive integer";
+    else filters.categoryId = categoryId;
+  }
+  if (query.search !== undefined) {
+    if (typeof query.search !== "string" || query.search.length > 100) errors.search = "Search must be 100 characters or fewer";
+    else filters.search = query.search.trim();
+  }
+  if (query.missingCost !== undefined) filters.missingCost = parseBooleanQuery(query.missingCost, "missingCost", errors);
+  if (query.includeInactive !== undefined) filters.includeInactive = parseBooleanQuery(query.includeInactive, "includeInactive", errors);
+  if (query.flag !== undefined) {
+    if (!["loss", "low_margin"].includes(query.flag)) errors.flag = "Flag must be loss or low_margin";
+    else filters.flag = query.flag;
+  }
+  const sort = query.sort ?? "productName", order = query.order ?? "asc";
+  if (!PRODUCT_COST_SORTS.has(sort)) errors.sort = "Unsupported sort option";
+  if (!["asc", "desc"].includes(order)) errors.order = "Order must be asc or desc";
+  fail(errors);
+  return { page, limit, offset: (page - 1) * limit, filters, sort, order };
+}

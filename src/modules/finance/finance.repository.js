@@ -131,11 +131,11 @@ export async function getReportTotals({ from, to, statuses, orderDateColumn }) {
     COALESCE(SUM(o.discount_amount),0)::${REPORT_MONEY} AS discounts,
     COUNT(DISTINCT o.id)::int AS order_count,
     COALESCE(ROUND(SUM(o.subtotal-o.discount_amount)/NULLIF(COUNT(DISTINCT o.id),0),2),0)::${REPORT_MONEY} AS average_order_value,
-    COALESCE((SELECT SUM(oi.unit_cost*oi.quantity) FROM order_items oi JOIN orders x ON x.id=oi.order_id WHERE x.status=ANY($3) AND x.${dateColumn}::date BETWEEN $1 AND $2),0)::${REPORT_MONEY} AS cogs,
-    COALESCE((SELECT COUNT(*) FROM order_items oi JOIN orders x ON x.id=oi.order_id WHERE x.status=ANY($3) AND x.${dateColumn}::date BETWEEN $1 AND $2 AND COALESCE(oi.unit_cost,0)=0),0)::int AS missing_cost_count,
-    COALESCE((SELECT SUM(p.provider_fee) FROM payments p JOIN orders x ON x.id=p.order_id WHERE x.status=ANY($3) AND p.status='succeeded' AND x.${dateColumn}::date BETWEEN $1 AND $2),0)::${REPORT_MONEY} AS payment_fees,
+    COALESCE((SELECT SUM(oi.unit_cost*oi.quantity) FROM order_items oi JOIN orders x ON x.id=oi.order_id WHERE x.status::text=ANY($3::text[]) AND x.${dateColumn}::date BETWEEN $1 AND $2),0)::${REPORT_MONEY} AS cogs,
+    COALESCE((SELECT COUNT(*) FROM order_items oi JOIN orders x ON x.id=oi.order_id WHERE x.status::text=ANY($3::text[]) AND x.${dateColumn}::date BETWEEN $1 AND $2 AND COALESCE(oi.unit_cost,0)=0),0)::int AS missing_cost_count,
+    COALESCE((SELECT SUM(p.provider_fee) FROM payments p JOIN orders x ON x.id=p.order_id WHERE x.status::text=ANY($3::text[]) AND p.status='succeeded' AND x.${dateColumn}::date BETWEEN $1 AND $2),0)::${REPORT_MONEY} AS payment_fees,
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.expense_date BETWEEN $1 AND $2),0)::${REPORT_MONEY} AS expenses
-   FROM orders o WHERE o.status=ANY($3) AND o.${dateColumn}::date BETWEEN $1 AND $2`, [from,to,statuses]);
+   FROM orders o WHERE o.status::text=ANY($3::text[]) AND o.${dateColumn}::date BETWEEN $1 AND $2`, [from,to,statuses]);
   return rows[0];
 }
 
@@ -155,7 +155,7 @@ export async function getSalesReportRows({ from, to, statuses, orderDateColumn }
       COALESCE(SUM(o.discount_amount),0)::${REPORT_MONEY} AS discounts,
       COALESCE(SUM(o.subtotal-o.discount_amount),0)::${REPORT_MONEY} AS net_revenue,
       COALESCE(ROUND(SUM(o.subtotal-o.discount_amount)/NULLIF(COUNT(DISTINCT o.id),0),2),0)::${REPORT_MONEY} AS aov
-    FROM orders o WHERE o.status=ANY($3) AND o.${dateColumn}::date BETWEEN $1 AND $2
+    FROM orders o WHERE o.status::text=ANY($3::text[]) AND o.${dateColumn}::date BETWEEN $1 AND $2
     GROUP BY date_trunc('${dateTrunc}',o.${dateColumn}) ORDER BY date_trunc('${dateTrunc}',o.${dateColumn})`, [from,to,statuses]);
   return rows;
 }
@@ -168,11 +168,11 @@ export async function getSalesReportBreakdowns({ from, to, statuses, orderDateCo
       LEFT JOIN product_variants v ON v.id=oi.variant_id
       LEFT JOIN products p ON p.id=COALESCE(oi.product_id,v.product_id)
       LEFT JOIN categories c ON c.id=p.category_id
-      WHERE o.status=ANY($3) AND o.${dateColumn}::date BETWEEN $1 AND $2
+      WHERE o.status::text=ANY($3::text[]) AND o.${dateColumn}::date BETWEEN $1 AND $2
       GROUP BY c.id,c.name ORDER BY c.name`, [from,to,statuses]),
     query(`SELECT p.provider AS method,COALESCE(SUM(p.amount),0)::${REPORT_MONEY} AS amount
       FROM payments p JOIN orders o ON o.id=p.order_id
-      WHERE p.status='succeeded' AND o.status=ANY($3) AND o.${dateColumn}::date BETWEEN $1 AND $2
+      WHERE p.status='succeeded' AND o.status::text=ANY($3::text[]) AND o.${dateColumn}::date BETWEEN $1 AND $2
       GROUP BY p.provider ORDER BY p.provider`, [from,to,statuses]),
   ]);
   return { categories: categories.rows, methods: methods.rows };
@@ -186,46 +186,45 @@ export async function getProductReportTotals({ from, to, statuses, orderDateColu
       COUNT(DISTINCT COALESCE(oi.product_id,v.product_id)) FILTER(WHERE oi.line_total-COALESCE(oi.unit_cost*oi.quantity,0)<0)::int AS loss_maker_count,
       COUNT(*) FILTER(WHERE COALESCE(oi.unit_cost,0)=0)::int AS missing_cost_count
     FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN product_variants v ON v.id=oi.variant_id
-    WHERE o.status=ANY($3) AND o.${dateColumn}::date BETWEEN $1 AND $2`, [from,to,statuses]);
+    WHERE o.status::text=ANY($3::text[]) AND o.${dateColumn}::date BETWEEN $1 AND $2`, [from,to,statuses]);
   return rows[0];
 }
 
 export async function getProductReportRows(filters, statuses, orderDateColumn) {
   const dateColumn = reportDateColumn(orderDateColumn);
-  const profitExpression =
-    "(COALESCE(SUM(oi.line_total), 0) - COALESCE(SUM(oi.unit_cost * oi.quantity), 0))";
-  const revenueExpression = "COALESCE(SUM(oi.line_total), 0)";
   const orderBy = {
-    profit_asc: `${profitExpression} ASC, product_name`,
-    profit_desc: `${profitExpression} DESC, product_name`,
-    revenue_desc: `${revenueExpression} DESC, product_name`,
+    profit_asc: "profit ASC NULLS LAST, product_name",
+    profit_desc: "profit DESC NULLS LAST, product_name",
+    revenue_desc: "revenue DESC, product_name",
     units_desc: "units DESC, product_name",
-  }[filters.sort] ?? `${profitExpression} ASC, product_name`;
+  }[filters.sort] ?? "profit ASC NULLS LAST, product_name";
   const search = filters.search ? `%${filters.search.replace(/[\\%_]/g,"\\$&")}%` : "";
   const [{ rows },count] = await Promise.all([
-    query(`SELECT COALESCE(oi.product_id,v.product_id) AS product_id,oi.variant_id,
+    query(`WITH product_rows AS (
+      SELECT COALESCE(oi.product_id,v.product_id) AS product_id,oi.variant_id,
         COALESCE(p.name,oi.product_name) AS product_name,oi.sku,c.name AS category,
         COALESCE(SUM(oi.quantity),0)::int AS units,
-        COALESCE(SUM(oi.line_total),0)::${REPORT_MONEY} AS revenue,
+        COALESCE(SUM(oi.line_total),0)::numeric(20,2) AS revenue,
         COALESCE(SUM(oi.unit_cost*oi.quantity),0)::${REPORT_MONEY} AS cogs,
-        (COALESCE(SUM(oi.line_total),0)-COALESCE(SUM(oi.unit_cost*oi.quantity),0))::${REPORT_MONEY} AS profit,
+        (COALESCE(SUM(oi.line_total),0)-COALESCE(SUM(oi.unit_cost*oi.quantity),0))::numeric(20,2) AS profit,
         COUNT(*) FILTER(WHERE COALESCE(oi.unit_cost,0)=0)::int AS missing_cost_count
       FROM order_items oi JOIN orders o ON o.id=oi.order_id
       LEFT JOIN product_variants v ON v.id=oi.variant_id
       LEFT JOIN products p ON p.id=COALESCE(oi.product_id,v.product_id)
       LEFT JOIN categories c ON c.id=p.category_id
-      WHERE o.status=ANY($1) AND o.${dateColumn}::date BETWEEN $2 AND $3
+      WHERE o.status::text=ANY($1::text[]) AND o.${dateColumn}::date BETWEEN $2 AND $3
         AND ($4::int IS NULL OR p.category_id=$4)
         AND ($5='' OR COALESCE(p.name,oi.product_name) ILIKE $6 ESCAPE '\\' OR COALESCE(oi.sku,'') ILIKE $6 ESCAPE '\\')
       GROUP BY COALESCE(oi.product_id,v.product_id),oi.variant_id,COALESCE(p.name,oi.product_name),oi.sku,c.name
-      ORDER BY ${orderBy} LIMIT $7 OFFSET $8`, [statuses,filters.from,filters.to,filters.categoryId,filters.search,search,filters.limit,filters.offset]),
+    )
+    SELECT * FROM product_rows ORDER BY ${orderBy} LIMIT $7 OFFSET $8`, [statuses,filters.from,filters.to,filters.categoryId,filters.search,search,filters.limit,filters.offset]),
     query(`SELECT COUNT(*)::int AS total FROM (
       SELECT COALESCE(oi.product_id,v.product_id),oi.variant_id,COALESCE(p.name,oi.product_name),oi.sku,c.name
       FROM order_items oi JOIN orders o ON o.id=oi.order_id
       LEFT JOIN product_variants v ON v.id=oi.variant_id
       LEFT JOIN products p ON p.id=COALESCE(oi.product_id,v.product_id)
       LEFT JOIN categories c ON c.id=p.category_id
-      WHERE o.status=ANY($1) AND o.${dateColumn}::date BETWEEN $2 AND $3
+      WHERE o.status::text=ANY($1::text[]) AND o.${dateColumn}::date BETWEEN $2 AND $3
         AND ($4::int IS NULL OR p.category_id=$4)
         AND ($5='' OR COALESCE(p.name,oi.product_name) ILIKE $6 ESCAPE '\\' OR COALESCE(oi.sku,'') ILIKE $6 ESCAPE '\\')
       GROUP BY COALESCE(oi.product_id,v.product_id),oi.variant_id,COALESCE(p.name,oi.product_name),oi.sku,c.name
@@ -237,3 +236,74 @@ export async function getProductReportRows(filters, statuses, orderDateColumn) {
 // Purchase-order and lot tables are absent from this branch's migrations. Keep
 // the data access isolated so it can be wired when Member 5 merges those tables.
 export async function getLotReportRows() { return { rows: [], total: 0 }; }
+
+const PRODUCT_COST_SORTS = {
+  productName: "product_name", currentUnitCost: '"currentUnitCost"', sellingPrice: '"sellingPrice"',
+  marginPct: '"marginPct"', unitsInStock: '"unitsInStock"',
+};
+
+export async function listProductCosts(filters, { page, limit, offset, sort, order, marginThreshold }) {
+  const values = [marginThreshold];
+  const clauses = ["p.deleted_at IS NULL"];
+  if (!filters.includeInactive) clauses.push("p.is_active = TRUE AND v.is_active = TRUE");
+  const add = (value) => { values.push(value); return "$" + values.length; };
+  if (filters.categoryId) clauses.push("p.category_id = " + add(filters.categoryId));
+  if (filters.variantId) clauses.push("v.id = " + add(filters.variantId));
+  if (filters.search) {
+    const param = add("%" + filters.search.replace(/[\\%_]/g, "\\$&") + "%");
+    clauses.push("(p.name ILIKE " + param + " OR v.sku ILIKE " + param + ")");
+  }
+  const where = clauses.join(" AND ");
+  const sortBy = PRODUCT_COST_SORTS[sort] ?? PRODUCT_COST_SORTS.productName;
+  const direction = order === "desc" ? "DESC" : "ASC";
+  const base = `SELECT p.id AS product_id, p.name AS product_name, c.name AS category, p.category_id,
+      v.id AS variant_id, v.sku, col.name AS color, v.size,
+      CASE WHEN s.unit_cost > 0 AND EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.variant_id=v.id AND sm.type='stock_in' AND sm.quantity_change>0) THEN s.unit_cost::numeric(12,2)::text END AS "currentUnitCost",
+      COALESCE(p.sale_price,p.price)::numeric(12,2)::text AS "sellingPrice",
+      COALESCE(s.quantity_on_hand,0)::int AS "unitsInStock", COALESCE(s.quantity_reserved,0)::int AS "reservedQuantity"
+    FROM product_variants v JOIN products p ON p.id=v.product_id JOIN categories c ON c.id=p.category_id
+    JOIN colors col ON col.id=v.color_id LEFT JOIN stock s ON s.variant_id=v.id WHERE ${where}`;
+  const [{ rows }, { rows: countRows }] = await Promise.all([
+    query(`WITH cost_base AS (${base}), costs AS (
+       SELECT cost_base.*,
+         CASE WHEN "currentUnitCost" IS NULL OR "sellingPrice"::numeric=0 THEN NULL ELSE ROUND((("sellingPrice"::numeric-"currentUnitCost"::numeric)/"sellingPrice"::numeric)*100,2) END AS "marginPct",
+         CASE WHEN "currentUnitCost" IS NULL THEN ARRAY['missing_cost']::text[]
+              WHEN "sellingPrice"::numeric < "currentUnitCost"::numeric THEN ARRAY['loss']::text[]
+              WHEN "sellingPrice"::numeric > 0 AND ROUND((("sellingPrice"::numeric-"currentUnitCost"::numeric)/"sellingPrice"::numeric)*100,2) < $1 THEN ARRAY['low_margin']::text[]
+              ELSE ARRAY[]::text[] END AS flags
+       FROM cost_base)
+       SELECT *, COUNT(*) OVER()::int AS total_variants FROM costs
+       WHERE ($${values.length + 1}::boolean IS NULL OR ("currentUnitCost" IS NULL) = $${values.length + 1})
+       AND ($${values.length + 2}::text IS NULL OR flags @> ARRAY[$${values.length + 2}]::text[])
+       ORDER BY ${sortBy} ${direction} NULLS LAST, product_name ASC, variant_id ASC
+       LIMIT $${values.length + 3} OFFSET $${values.length + 4}`,
+      [...values, filters.missingCost ?? null, filters.flag ?? null, limit, offset]),
+    query(`WITH cost_base AS (${base}) SELECT COUNT(*)::int AS total_variants,
+       COUNT(*) FILTER (WHERE "currentUnitCost" IS NOT NULL)::int AS with_cost_count,
+       COUNT(*) FILTER (WHERE "currentUnitCost" IS NULL)::int AS missing_cost_count
+       FROM cost_base`, values),
+  ]);
+  const summary = countRows[0] ?? {};
+  const total = rows[0]?.total_variants ?? summary.total_variants ?? 0;
+  return { rows: rows.map(({ total_variants, ...row }) => row), summary: { ...summary, totalVariants: Number(total), averageMarginPct: null } };
+}
+
+export async function findProductCostByVariantId(variantId, marginThreshold) {
+  const result = await listProductCosts({ variantId, includeInactive: true }, { page: 1, limit: 1, offset: 0, sort: "productName", order: "asc", marginThreshold });
+  return result.rows[0] ?? null;
+}
+
+export async function findCurrentUnitCost(variantId, executor = query) {
+  const { rows } = await execute(executor, `SELECT CASE WHEN s.unit_cost > 0 AND EXISTS (
+      SELECT 1 FROM stock_movements sm WHERE sm.variant_id=s.variant_id AND sm.type='stock_in' AND sm.quantity_change>0)
+      THEN s.unit_cost::numeric(12,2)::text END AS current_unit_cost FROM stock s WHERE s.variant_id=$1`, [variantId]);
+  return rows[0]?.current_unit_cost ?? null;
+}
+
+export async function findCurrentUnitCosts(variantIds, executor = query) {
+  if (!variantIds.length) return [];
+  const { rows } = await execute(executor, `SELECT s.variant_id,
+      CASE WHEN s.unit_cost > 0 AND EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.variant_id=s.variant_id AND sm.type='stock_in' AND sm.quantity_change>0)
+      THEN s.unit_cost::numeric(12,2)::text END AS current_unit_cost FROM stock s WHERE s.variant_id=ANY($1::int[])`, [variantIds]);
+  return rows;
+}

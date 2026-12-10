@@ -2,7 +2,7 @@
 import { withTransaction } from "../../config/database.js";
 import { AppError } from "../../utils/errors.js";
 import * as repo from "./finance.repository.js";
-import { parseExpenseListQuery, parseFinanceReportQuery, parseProductReportQuery, validateCategory, validateExpense } from "./finance.validation.js";
+import { parseExpenseListQuery, parseFinanceReportQuery, parseProductReportQuery, parseProductCostListQuery, validateCategory, validateExpense } from "./finance.validation.js";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -116,6 +116,7 @@ export const EXPENSE_GROUP_MAP = {
 };
 export const LOW_MARGIN_THRESHOLD = 30;
 export const LOW_STOCK_SELL_THROUGH = 80;
+export const PRODUCT_COST_LOW_MARGIN_THRESHOLD = 20;
 const REPORT_CURRENCY = "LKR";
 const REPORT_GAPS = [
   "orders.sales_channel is absent; channel filters are ignored and channel breakdowns are empty",
@@ -138,7 +139,11 @@ export function toCents(value) {
   return sign * (BigInt(magnitude || "0") * 100n + BigInt((fraction + "00").slice(0, 2)));
 }
 export function fromCents(value) {
-  const cents = typeof value === "bigint" ? value : BigInt(value);
+  const cents = typeof value === "bigint"
+    ? value
+    : typeof value === "string" && value.includes(".")
+      ? toCents(value)
+      : BigInt(value);
   const sign = cents < 0n ? "-" : "";
   const magnitude = cents < 0n ? -cents : cents;
   return `${sign}${magnitude / 100n}.${String(magnitude % 100n).padStart(2, "0")}`;
@@ -211,6 +216,9 @@ function expenseGroup(name) {
   return Object.entries(EXPENSE_GROUP_MAP).find(([key]) => normalized.includes(key))?.[1] ?? "Other";
 }
 export function metric(current, previous) {
+  // Repository aggregates are decimal strings (for example "0.00"), while
+  // intermediate report calculations use bigint cents. Normalize both forms
+  // before formatting so zero-result periods are safe too.
   const currentCents = toCents(current);
   const previousCents = toCents(previous);
   return {
@@ -344,6 +352,29 @@ export async function getProductProfitabilityReport(query) {
     missingCostCount: Number(current.missing_cost_count), gaps: filters.view === "lot"
       ? [...REPORT_GAPS, "Lot rows cannot be returned until Member 5 purchase-order tables are merged"] : REPORT_GAPS,
   };
+}
+
+export async function listProductCosts(query) {
+  const { page, limit, offset, filters, sort, order } = parseProductCostListQuery(query);
+  const result = await repo.listProductCosts(filters, { page, limit, offset, sort, order, marginThreshold: PRODUCT_COST_LOW_MARGIN_THRESHOLD });
+  return { currency: REPORT_CURRENCY, data: result.rows, summary: result.summary,
+    meta: { page, limit, total: Number(result.summary.totalVariants ?? 0) } };
+}
+
+export async function getProductCost(variantId) {
+  const row = await repo.findProductCostByVariantId(variantId, PRODUCT_COST_LOW_MARGIN_THRESHOLD);
+  if (!row) throw AppError.notFound("Product variant not found");
+  return { ...row, currency: REPORT_CURRENCY };
+}
+
+export async function getCurrentUnitCost(variantId, client) {
+  return repo.findCurrentUnitCost(variantId, client);
+}
+
+export async function getCurrentUnitCosts(variantIds, client) {
+  const rows = await repo.findCurrentUnitCosts(variantIds, client);
+  const byId = new Map(rows.map((row) => [Number(row.variant_id), row.current_unit_cost ?? null]));
+  return new Map(variantIds.map((id) => [id, byId.get(Number(id)) ?? null]));
 }
 
 function csvCell(value) {
