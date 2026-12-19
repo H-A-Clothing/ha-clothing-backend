@@ -7,6 +7,8 @@ process.env.DATABASE_SSL = "false";
 const service = await import("../src/modules/order-ops/order-ops.service.js");
 const { validateOrderIdParam, validateOrderQuery } =
   await import("../src/modules/order-ops/order-ops.validation.js");
+const { requireAnyPermission } =
+  await import("../src/modules/order-ops/order-ops.access.js");
 const { pool } = await import("../src/config/database.js");
 
 test("order query validation applies pagination defaults and accepts a known status", () => {
@@ -180,4 +182,47 @@ test("the API app mounts admin order endpoints behind authentication", async () 
       server.close((error) => (error ? reject(error) : resolve())),
     );
   }
+});
+
+const requireOrderAccess = requireAnyPermission("orders:read", "orders:manage");
+
+function runMiddleware(middleware, req) {
+  return new Promise((resolve) => {
+    middleware(req, {}, (err) => resolve(err || null));
+  });
+}
+
+test("order access allows admin without listed permissions", async () => {
+  const err = await runMiddleware(requireOrderAccess, {
+    user: { id: 1, role: "admin" },
+  });
+  assert.equal(err, null);
+});
+
+test("order access allows order_manager with orders:manage", async () => {
+  const err = await runMiddleware(requireOrderAccess, {
+    user: { id: 2, role: "order_manager", permissions: ["orders:manage"] },
+  });
+  assert.equal(err, null);
+});
+
+test("order access allows staff with orders:read", async () => {
+  const err = await runMiddleware(requireOrderAccess, {
+    user: { id: 3, role: "staff", permissions: ["orders:read"] },
+  });
+  assert.equal(err, null);
+});
+
+test("order access denies customer without permissions with 403", async () => {
+  const err = await runMiddleware(requireOrderAccess, {
+    user: { id: 4, role: "customer", permissions: [] },
+  });
+  assert.ok(err);
+  assert.equal(err.status, 403);
+});
+
+test("order access denies unauthenticated requests with 401", async () => {
+  const err = await runMiddleware(requireOrderAccess, {});
+  assert.ok(err);
+  assert.equal(err.status, 401);
 });
